@@ -3,5 +3,6 @@
   "git.ignoredRepositories": [
     "mobile"
   ],
+  
   "git.detectSubmodules": false
 }
