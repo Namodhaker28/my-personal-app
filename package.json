@@ -1,0 +1,14 @@
+{
+  "name": "my-personal-app",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Personal daily tools — React Native + Node.js + MongoDB",
+  "scripts": {
+    "server": "npm --prefix server run dev",
+    "server:start": "npm --prefix server start",
+    "mobile": "npm --prefix mobile start",
+    "mobile:ios": "npm --prefix mobile run ios",
+    "mobile:android": "npm --prefix mobile run android",
+    "web": "npm --prefix mobile run web"
+  }
+}

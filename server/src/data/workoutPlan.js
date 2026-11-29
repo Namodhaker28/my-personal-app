@@ -1,0 +1,234 @@
+/**
+ * Complete 6-day workout plan (exactly as specified):
+ * 30 min jogging + 30 min home workout (bands / bodyweight)
+ * Days use JS getDay() keys (0 = Sunday).
+ */
+const MUSCLE_GROUPS = [
+  "Cardio",
+  "Full Body",
+  "Chest",
+  "Triceps",
+  "Back",
+  "Biceps",
+  "Abs",
+  "Core",
+  "Shoulders",
+  "Arms",
+  "Legs",
+  "Mobility",
+];
+
+/** Daily jogging broken into the 3 steps from the plan */
+const JOG_EXERCISES = [
+  {
+    name: "Brisk walking warm-up",
+    sets: "1",
+    reps: "5 min",
+    muscleGroup: "Cardio",
+  },
+  {
+    name: "Comfortable jogging",
+    sets: "1",
+    reps: "20 min",
+    muscleGroup: "Cardio",
+  },
+  {
+    name: "Slow walking cool-down",
+    sets: "1",
+    reps: "5 min",
+    muscleGroup: "Cardio",
+  },
+];
+
+function withJog(exercises) {
+  const all = [...JOG_EXERCISES, ...exercises];
+  return all.map((ex, index) => ({ ...ex, id: index + 1 }));
+}
+
+const WEEKLY_PLAN = {
+  0: {
+    dayName: "Sunday",
+    focus: "Rest & Recovery",
+    isRestDay: true,
+    durationNote: "Recovery day — no compulsory jogging",
+    emoji: "🧘",
+    exercises: [
+      {
+        id: 1,
+        name: "No compulsory jogging — complete rest",
+        sets: "1",
+        reps: "All day",
+        muscleGroup: "Mobility",
+      },
+      {
+        id: 2,
+        name: "Relax and recover",
+        sets: "1",
+        reps: "All day",
+        muscleGroup: "Mobility",
+      },
+      {
+        id: 3,
+        name: "Gentle stretching or walking (optional)",
+        sets: "1",
+        reps: "10–20 min",
+        muscleGroup: "Mobility",
+      },
+      {
+        id: 4,
+        name: "Adequate sleep and hydration",
+        sets: "1",
+        reps: "All day",
+        muscleGroup: "Mobility",
+      },
+    ],
+  },
+  1: {
+    dayName: "Monday",
+    focus: "Full Body",
+    isRestDay: false,
+    durationNote: "30 min jogging + 30 min workout",
+    emoji: "🔥",
+    exercises: withJog([
+      { name: "Bodyweight squats", sets: "3", reps: "15", muscleGroup: "Legs" },
+      { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
+      { name: "Resistance band rows", sets: "3", reps: "12", muscleGroup: "Back" },
+      { name: "Glute bridges", sets: "3", reps: "15", muscleGroup: "Legs" },
+      { name: "Shoulder press", sets: "2", reps: "12", muscleGroup: "Shoulders" },
+      { name: "Plank", sets: "2", reps: "30 sec", muscleGroup: "Core" },
+    ]),
+  },
+  2: {
+    dayName: "Tuesday",
+    focus: "Chest + Triceps",
+    isRestDay: false,
+    durationNote: "30 min jogging + 30 min workout",
+    emoji: "💪",
+    exercises: withJog([
+      { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
+      {
+        name: "Resistance band chest press",
+        sets: "3",
+        reps: "12",
+        muscleGroup: "Chest",
+      },
+      {
+        name: "Resistance band chest fly",
+        sets: "3",
+        reps: "12",
+        muscleGroup: "Chest",
+      },
+      { name: "Chair triceps dips", sets: "2", reps: "10", muscleGroup: "Triceps" },
+      {
+        name: "Resistance band triceps extension",
+        sets: "3",
+        reps: "12",
+        muscleGroup: "Triceps",
+      },
+    ]),
+  },
+  3: {
+    dayName: "Wednesday",
+    focus: "Back + Biceps",
+    isRestDay: false,
+    durationNote: "30 min jogging + 30 min workout",
+    emoji: "🏋️",
+    exercises: withJog([
+      { name: "Resistance band rows", sets: "3", reps: "12", muscleGroup: "Back" },
+      {
+        name: "Resistance band bicep curls",
+        sets: "3",
+        reps: "12",
+        muscleGroup: "Biceps",
+      },
+      {
+        name: "Resistance band pull-aparts",
+        sets: "3",
+        reps: "15",
+        muscleGroup: "Back",
+      },
+      { name: "Superman hold", sets: "3", reps: "20 sec", muscleGroup: "Back" },
+      { name: "Hammer curls", sets: "2", reps: "12", muscleGroup: "Biceps" },
+    ]),
+  },
+  4: {
+    dayName: "Thursday",
+    focus: "Abs + Core",
+    isRestDay: false,
+    durationNote: "30 min jogging + 30 min workout",
+    emoji: "🎯",
+    exercises: withJog([
+      { name: "Crunches", sets: "3", reps: "15", muscleGroup: "Abs" },
+      { name: "Leg raises", sets: "3", reps: "12", muscleGroup: "Abs" },
+      { name: "Plank", sets: "3", reps: "30 sec", muscleGroup: "Core" },
+      { name: "Bicycle crunches", sets: "3", reps: "20", muscleGroup: "Abs" },
+      { name: "Mountain climbers", sets: "2", reps: "20", muscleGroup: "Core" },
+    ]),
+  },
+  5: {
+    dayName: "Friday",
+    focus: "Shoulders + Arms",
+    isRestDay: false,
+    durationNote: "30 min jogging + 30 min workout",
+    emoji: "💪",
+    exercises: withJog([
+      {
+        name: "Resistance band shoulder press",
+        sets: "3",
+        reps: "12",
+        muscleGroup: "Shoulders",
+      },
+      { name: "Lateral raises", sets: "3", reps: "12", muscleGroup: "Shoulders" },
+      { name: "Front raises", sets: "2", reps: "12", muscleGroup: "Shoulders" },
+      { name: "Bicep curls", sets: "3", reps: "12", muscleGroup: "Arms" },
+      { name: "Triceps extensions", sets: "3", reps: "12", muscleGroup: "Arms" },
+    ]),
+  },
+  6: {
+    dayName: "Saturday",
+    focus: "Full Body",
+    isRestDay: false,
+    durationNote: "30 min jogging + 30 min workout",
+    emoji: "🔥",
+    exercises: withJog([
+      { name: "Squats", sets: "3", reps: "15", muscleGroup: "Legs" },
+      {
+        name: "Reverse lunges",
+        sets: "2",
+        reps: "10 each leg",
+        muscleGroup: "Legs",
+      },
+      { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
+      { name: "Resistance band rows", sets: "3", reps: "12", muscleGroup: "Back" },
+      { name: "Shoulder press", sets: "2", reps: "12", muscleGroup: "Shoulders" },
+      { name: "Plank", sets: "2", reps: "30 sec", muscleGroup: "Core" },
+    ]),
+  },
+};
+
+const WORKOUT_RULES = [
+  "Warm up for 3–5 minutes before resistance exercises.",
+  "Rest 30–60 seconds between sets.",
+  "Start with lighter resistance and increase gradually.",
+  "Maintain correct form rather than rushing repetitions.",
+  "If you're new to exercise, start with 2 sets per exercise and build up.",
+  "Stop if you experience sharp pain, dizziness, or unusual breathlessness.",
+];
+
+const JOG_PROTOCOL = [
+  { duration: "5 min", activity: "Brisk walking warm-up" },
+  { duration: "20 min", activity: "Comfortable jogging" },
+  { duration: "5 min", activity: "Slow walking cool-down" },
+];
+
+function getPlanForDay(dayIndex = new Date().getDay()) {
+  return WEEKLY_PLAN[dayIndex] || WEEKLY_PLAN[0];
+}
+
+module.exports = {
+  WEEKLY_PLAN,
+  MUSCLE_GROUPS,
+  WORKOUT_RULES,
+  JOG_PROTOCOL,
+  getPlanForDay,
+};
