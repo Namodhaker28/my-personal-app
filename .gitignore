@@ -7,3 +7,5 @@ web-build/
 .DS_Store
 coverage/
 .mongo-data/
+.vercel
+.env*
