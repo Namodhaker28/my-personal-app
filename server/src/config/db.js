@@ -9,6 +9,7 @@ if (!cached) {
 async function connectDB(uri) {
   mongoose.set("strictQuery", true);
 
+  
   if (cached.conn) {
     return cached.conn;
   }
