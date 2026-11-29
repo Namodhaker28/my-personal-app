@@ -8,7 +8,10 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.personal.mydailytools"
+      "bundleIdentifier": "com.personal.mydailytools",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -21,7 +24,22 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/favicon.png",
+      "name": "My Daily Tools",
+      "shortName": "Daily Tools",
+      "themeColor": "#1A1916",
+      "backgroundColor": "#F7F4EF",
+      "display": "standalone",
+      "lang": "en"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "2bb9e1b8-7733-4f74-ad55-a789b397b163"
+      }
+    },
+    "owner": "namodhaker28",
+    "plugins": [
+      "expo-font"
+    ]
   }
 }

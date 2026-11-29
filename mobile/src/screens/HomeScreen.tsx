@@ -10,8 +10,10 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import { useFocusEffect } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
 import { fetchToday } from "../api/morningFlow";
 import { fetchTodayWorkout } from "../api/workoutPlan";
+import { ProgressBar } from "../components/ProgressBar";
 import type { RootTabParamList } from "../navigation";
 import { colors, palette, type ThemeMode } from "../theme";
 
@@ -30,9 +32,9 @@ export function HomeScreen({ navigation }: Props) {
   const dark = themeMode === "dark";
 
   const now = new Date();
+  const weekday = now.toLocaleDateString(undefined, { weekday: "long" });
   const dateLabel = now.toLocaleDateString(undefined, {
-    weekday: "long",
-    month: "short",
+    month: "long",
     day: "numeric",
   });
 
@@ -41,6 +43,7 @@ export function HomeScreen({ navigation }: Props) {
   const [workoutDone, setWorkoutDone] = useState<number | null>(null);
   const [workoutTotal, setWorkoutTotal] = useState<number | null>(null);
   const [workoutFocus, setWorkoutFocus] = useState<string | null>(null);
+  const [workoutRest, setWorkoutRest] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -67,6 +70,7 @@ export function HomeScreen({ navigation }: Props) {
               workout.progress?.completed ?? workout.completedIds.length
             );
             setWorkoutFocus(workout.focus ?? workout.dayName ?? null);
+            setWorkoutRest(Boolean(workout.isRestDay));
           }
         } catch {
           // Home still works offline — cards just omit live progress.
@@ -79,17 +83,9 @@ export function HomeScreen({ navigation }: Props) {
     }, [])
   );
 
-  const morningProgress =
-    morningTotal != null && morningDone != null
-      ? `${morningDone}/${morningTotal} done`
-      : "Checklist · timers · priorities";
-
-  const workoutProgress =
-    workoutTotal != null && workoutDone != null
-      ? `${workoutDone}/${workoutTotal} done${
-          workoutFocus ? ` · ${workoutFocus}` : ""
-        }`
-      : "6-day jog + bands plan";
+  const morningReady = morningTotal != null && morningDone != null;
+  const workoutReady = workoutTotal != null && workoutDone != null;
+  const track = dark ? colors.stone800 : colors.sand100;
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: p.bg }]} edges={["top"]}>
@@ -97,14 +93,12 @@ export function HomeScreen({ navigation }: Props) {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={[styles.eyebrow, { color: colors.amber600 }]}>Personal</Text>
+        <Text style={[styles.eyebrow, { color: colors.amber600 }]}>Today</Text>
         <Text style={[styles.greeting, { color: p.textMuted }]}>
           {greetingForHour(now.getHours())}
         </Text>
-        <Text style={[styles.title, { color: p.text }]}>My Daily Tools</Text>
-        <Text style={[styles.subtitle, { color: p.textMuted }]}>
-          {dateLabel} — jump into today's routines from here.
-        </Text>
+        <Text style={[styles.title, { color: p.text }]}>{weekday}</Text>
+        <Text style={[styles.subtitle, { color: p.textMuted }]}>{dateLabel}</Text>
 
         <Pressable
           style={({ pressed }) => [
@@ -118,22 +112,40 @@ export function HomeScreen({ navigation }: Props) {
           ]}
           onPress={() => navigation.navigate("MorningFlow")}
         >
-          <View style={styles.cardTop}>
+          <View style={styles.cardIconWrap}>
+            <View style={[styles.iconBlob, { backgroundColor: colors.amber100 }]}>
+              <Ionicons name="cafe" size={20} color={colors.amber600} />
+            </View>
             <Text style={[styles.cardEyebrow, { color: colors.amber600 }]}>
               6:00 AM
-            </Text>
-            <Text style={[styles.cardMeta, { color: p.textSoft }]}>
-              {morningProgress}
             </Text>
           </View>
           <Text style={[styles.cardTitle, { color: p.text }]}>Morning Flow</Text>
           <Text style={[styles.cardBody, { color: p.textMuted }]}>
-            9-step checklist with timers, Top 3 priorities, streaks, and daily
-            reset.
+            Checklist, timers, and today’s top 3.
           </Text>
-          <Text style={[styles.cardCta, { color: colors.amber600 }]}>
-            Open Morning →
-          </Text>
+          {morningReady ? (
+            <View style={styles.progressBlock}>
+              <View style={styles.progressMeta}>
+                <Text style={[styles.cardMeta, { color: p.textSoft }]}>
+                  {morningDone}/{morningTotal} steps
+                </Text>
+                <Text style={[styles.cardMeta, { color: colors.amber600 }]}>
+                  {Math.round(((morningDone ?? 0) / (morningTotal || 1)) * 100)}%
+                </Text>
+              </View>
+              <ProgressBar
+                value={morningDone ?? 0}
+                max={morningTotal ?? 1}
+                color={colors.amber500}
+                trackColor={track}
+              />
+            </View>
+          ) : (
+            <Text style={[styles.cardCta, { color: colors.amber600 }]}>
+              Open Morning
+            </Text>
+          )}
         </Pressable>
 
         <Pressable
@@ -147,37 +159,46 @@ export function HomeScreen({ navigation }: Props) {
           ]}
           onPress={() => navigation.navigate("WorkoutPlan")}
         >
-          <View style={styles.cardTop}>
+          <View style={styles.cardIconWrap}>
+            <View style={[styles.iconBlob, { backgroundColor: colors.sage100 }]}>
+              <Ionicons name="barbell" size={20} color={colors.sage600} />
+            </View>
             <Text style={[styles.cardEyebrow, { color: colors.sage600 }]}>
-              Training
-            </Text>
-            <Text style={[styles.cardMeta, { color: p.textSoft }]}>
-              {workoutProgress}
+              {workoutRest ? "Rest day" : "Training"}
             </Text>
           </View>
-          <Text style={[styles.cardTitle, { color: p.text }]}>Workout Plan</Text>
+          <Text style={[styles.cardTitle, { color: p.text }]}>
+            {workoutFocus ?? "Workout Plan"}
+          </Text>
           <Text style={[styles.cardBody, { color: p.textMuted }]}>
-            6-day plan: 30 min jog + 30 min bands/bodyweight. Mon–Sat checklist,
-            Sunday rest.
+            {workoutRest
+              ? "Recovery day — optional stretch and rest well."
+              : "30 min jog + 30 min bands and bodyweight."}
           </Text>
-          <Text style={[styles.cardCta, { color: colors.sage600 }]}>
-            Open Workout →
-          </Text>
+          {workoutReady ? (
+            <View style={styles.progressBlock}>
+              <View style={styles.progressMeta}>
+                <Text style={[styles.cardMeta, { color: p.textSoft }]}>
+                  {workoutDone}/{workoutTotal}{" "}
+                  {workoutRest ? "recovery" : "exercises"}
+                </Text>
+                <Text style={[styles.cardMeta, { color: colors.sage600 }]}>
+                  {Math.round(((workoutDone ?? 0) / (workoutTotal || 1)) * 100)}%
+                </Text>
+              </View>
+              <ProgressBar
+                value={workoutDone ?? 0}
+                max={workoutTotal ?? 1}
+                color={colors.sage500}
+                trackColor={track}
+              />
+            </View>
+          ) : (
+            <Text style={[styles.cardCta, { color: colors.sage600 }]}>
+              Open Workout
+            </Text>
+          )}
         </Pressable>
-
-        <View
-          style={[
-            styles.note,
-            {
-              backgroundColor: dark ? colors.stone800 : colors.sand100,
-            },
-          ]}
-        >
-          <Text style={[styles.noteText, { color: p.textMuted }]}>
-            Use the tabs below anytime — Home is your overview; Morning and
-            Workout keep the full checklists.
-          </Text>
-        </View>
       </ScrollView>
     </SafeAreaView>
   );
@@ -189,15 +210,15 @@ const styles = StyleSheet.create({
   },
   scroll: {
     paddingHorizontal: 24,
-    paddingTop: 20,
+    paddingTop: 16,
     paddingBottom: 32,
   },
   eyebrow: {
     fontSize: 12,
     fontWeight: "700",
-    letterSpacing: 1.2,
+    letterSpacing: 1.4,
     textTransform: "uppercase",
-    marginBottom: 8,
+    marginBottom: 10,
   },
   greeting: {
     fontSize: 15,
@@ -205,19 +226,18 @@ const styles = StyleSheet.create({
     marginBottom: 4,
   },
   title: {
-    fontSize: 34,
+    fontSize: 36,
     fontWeight: "800",
-    letterSpacing: -0.5,
+    letterSpacing: -0.8,
   },
   subtitle: {
-    marginTop: 10,
-    fontSize: 15,
+    marginTop: 4,
+    fontSize: 16,
     lineHeight: 22,
-    maxWidth: 340,
   },
   card: {
     marginTop: 16,
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
     padding: 20,
   },
@@ -228,45 +248,50 @@ const styles = StyleSheet.create({
     opacity: 0.92,
     transform: [{ scale: 0.99 }],
   },
-  cardTop: {
+  cardIconWrap: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
-    marginBottom: 6,
+    gap: 10,
+    marginBottom: 12,
+  },
+  iconBlob: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
   cardEyebrow: {
     fontSize: 12,
     fontWeight: "700",
+    letterSpacing: 0.4,
   },
   cardMeta: {
     fontSize: 12,
     fontWeight: "600",
-    flexShrink: 1,
-    textAlign: "right",
   },
   cardTitle: {
     fontSize: 22,
     fontWeight: "800",
-    marginBottom: 8,
+    letterSpacing: -0.3,
+    marginBottom: 6,
   },
   cardBody: {
     fontSize: 14,
     lineHeight: 20,
   },
   cardCta: {
-    marginTop: 14,
+    marginTop: 16,
     fontSize: 13,
     fontWeight: "700",
   },
-  note: {
-    marginTop: 24,
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+  progressBlock: {
+    marginTop: 16,
+    gap: 8,
   },
-  noteText: {
-    fontSize: 13,
-    lineHeight: 19,
+  progressMeta: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
   },
 });

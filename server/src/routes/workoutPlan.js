@@ -52,17 +52,47 @@ function touchDays(doc) {
   doc.markModified("days");
 }
 
+const LEGACY_JOG_NAMES = new Set([
+  "Brisk walking warm-up",
+  "Comfortable jogging",
+  "Slow walking cool-down",
+]);
+
+function collapseLegacyJogExercises(exercises) {
+  const hasLegacy = exercises.some((e) => LEGACY_JOG_NAMES.has(e.name));
+  if (!hasLegacy) return exercises;
+
+  const rest = exercises.filter((e) => !LEGACY_JOG_NAMES.has(e.name));
+  if (rest.some((e) => e.name === "30 min cardio jogging")) {
+    return rest;
+  }
+
+  const firstJog = exercises.find((e) => LEGACY_JOG_NAMES.has(e.name));
+  return [
+    {
+      id: firstJog?.id ?? 1,
+      name: "30 min cardio jogging",
+      sets: "1",
+      reps: "30 min",
+      muscleGroup: "Cardio",
+    },
+    ...rest,
+  ];
+}
+
 function resolveExercises(day, date = new Date()) {
   if (Array.isArray(day.customExercises) && day.customExercises.length > 0) {
-    return day.customExercises.map((e) => ({
-      id: e.id,
-      name: e.name,
-      sets: e.sets,
-      reps: e.reps,
-      muscleGroup: e.muscleGroup,
-    }));
+    return collapseLegacyJogExercises(
+      day.customExercises.map((e) => ({
+        id: e.id,
+        name: e.name,
+        sets: e.sets,
+        reps: e.reps,
+        muscleGroup: e.muscleGroup,
+      }))
+    );
   }
-  return getPlanForDay(date.getDay()).exercises;
+  return collapseLegacyJogExercises(getPlanForDay(date.getDay()).exercises);
 }
 
 function buildProgress(exercises, completedIds) {
@@ -124,8 +154,9 @@ function evaluateStreak(doc, dateKey, completed, total) {
 }
 
 function buildWeekOverview(date = new Date()) {
-  // Mon → Sun order for the weekly tracker
-  const order = [1, 2, 3, 4, 5, 6, 0];
+  // Today first, then the rest of the week (Sun → Sat when today is Sunday)
+  const today = date.getDay();
+  const order = Array.from({ length: 7 }, (_, i) => (today + i) % 7);
   return order.map((dayIndex) => {
     const plan = WEEKLY_PLAN[dayIndex];
     return {
@@ -157,7 +188,7 @@ function serializeState(doc, dateKey, date = new Date()) {
         emoji: value.emoji,
         durationNote: value.durationNote,
         isRestDay: value.isRestDay,
-        exercises: value.exercises,
+        exercises: collapseLegacyJogExercises(value.exercises),
       },
     ])
   );
@@ -198,7 +229,7 @@ router.get("/week", (_req, res) => {
           emoji: value.emoji,
           durationNote: value.durationNote,
           isRestDay: value.isRestDay,
-          exercises: value.exercises,
+          exercises: collapseLegacyJogExercises(value.exercises),
         },
       ])
     ),

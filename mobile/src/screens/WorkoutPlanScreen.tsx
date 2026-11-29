@@ -27,6 +27,16 @@ import type {
   WorkoutPlanState,
 } from "../types/workoutPlan";
 
+function weekStartingToday(
+  week: WorkoutPlanState["week"],
+  todayIndex: number
+) {
+  if (!week?.length) return [];
+  const start = week.findIndex((day) => day.dayIndex === todayIndex);
+  if (start <= 0) return week;
+  return [...week.slice(start), ...week.slice(0, start)];
+}
+
 function muscleTint(group: string, dark: boolean) {
   switch (group) {
     case "Chest":
@@ -239,6 +249,7 @@ export function WorkoutPlanScreen() {
   const listedRest = isViewingToday
     ? state.isRestDay
     : previewPlan?.isRestDay ?? state.isRestDay;
+  const weekDays = weekStartingToday(state.week, todayIndex);
 
   return (
     <SafeAreaView
@@ -306,7 +317,7 @@ export function WorkoutPlanScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.weekRow}
         >
-          {state.week.map((day) => {
+          {weekDays.map((day) => {
             const active = day.dayIndex === viewingDay;
             return (
               <Pressable

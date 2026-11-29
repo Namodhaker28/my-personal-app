@@ -18,24 +18,12 @@ const MUSCLE_GROUPS = [
   "Mobility",
 ];
 
-/** Daily jogging broken into the 3 steps from the plan */
+/** Daily jogging as a single 30-minute cardio block */
 const JOG_EXERCISES = [
   {
-    name: "Brisk walking warm-up",
+    name: "30 min cardio jogging",
     sets: "1",
-    reps: "5 min",
-    muscleGroup: "Cardio",
-  },
-  {
-    name: "Comfortable jogging",
-    sets: "1",
-    reps: "20 min",
-    muscleGroup: "Cardio",
-  },
-  {
-    name: "Slow walking cool-down",
-    sets: "1",
-    reps: "5 min",
+    reps: "30 min",
     muscleGroup: "Cardio",
   },
 ];
@@ -216,9 +204,7 @@ const WORKOUT_RULES = [
 ];
 
 const JOG_PROTOCOL = [
-  { duration: "5 min", activity: "Brisk walking warm-up" },
-  { duration: "20 min", activity: "Comfortable jogging" },
-  { duration: "5 min", activity: "Slow walking cool-down" },
+  { duration: "30 min", activity: "Cardio jogging" },
 ];
 
 function getPlanForDay(dayIndex = new Date().getDay()) {
