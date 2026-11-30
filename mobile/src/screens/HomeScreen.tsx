@@ -12,6 +12,7 @@ import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
 import { fetchToday } from "../api/morningFlow";
+import { fetchTodos } from "../api/todos";
 import { fetchTodayWorkout } from "../api/workoutPlan";
 import { ProgressBar } from "../components/ProgressBar";
 import type { RootTabParamList } from "../navigation";
@@ -44,6 +45,9 @@ export function HomeScreen({ navigation }: Props) {
   const [workoutTotal, setWorkoutTotal] = useState<number | null>(null);
   const [workoutFocus, setWorkoutFocus] = useState<string | null>(null);
   const [workoutRest, setWorkoutRest] = useState(false);
+  const [todoDone, setTodoDone] = useState<number | null>(null);
+  const [todoTotal, setTodoTotal] = useState<number | null>(null);
+  const [todoActive, setTodoActive] = useState<number | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -51,9 +55,10 @@ export function HomeScreen({ navigation }: Props) {
 
       (async () => {
         try {
-          const [morning, workout] = await Promise.all([
+          const [morning, workout, todos] = await Promise.all([
             fetchToday().catch(() => null),
             fetchTodayWorkout().catch(() => null),
+            fetchTodos().catch(() => null),
           ]);
           if (!active) return;
 
@@ -72,6 +77,12 @@ export function HomeScreen({ navigation }: Props) {
             setWorkoutFocus(workout.focus ?? workout.dayName ?? null);
             setWorkoutRest(Boolean(workout.isRestDay));
           }
+
+          if (todos) {
+            setTodoTotal(todos.progress?.total ?? todos.items.length);
+            setTodoDone(todos.progress?.completed ?? 0);
+            setTodoActive(todos.progress?.active ?? 0);
+          }
         } catch {
           // Home still works offline — cards just omit live progress.
         }
@@ -85,6 +96,7 @@ export function HomeScreen({ navigation }: Props) {
 
   const morningReady = morningTotal != null && morningDone != null;
   const workoutReady = workoutTotal != null && workoutDone != null;
+  const todoReady = todoTotal != null && todoDone != null;
   const track = dark ? colors.stone800 : colors.sand100;
 
   return (
@@ -196,6 +208,57 @@ export function HomeScreen({ navigation }: Props) {
           ) : (
             <Text style={[styles.cardCta, { color: colors.sage600 }]}>
               Open Workout
+            </Text>
+          )}
+        </Pressable>
+
+        <Pressable
+          style={({ pressed }) => [
+            styles.card,
+            {
+              backgroundColor: p.card,
+              borderColor: p.border,
+            },
+            pressed && styles.cardPressed,
+          ]}
+          onPress={() => navigation.navigate("TodoList")}
+        >
+          <View style={styles.cardIconWrap}>
+            <View
+              style={[styles.iconBlob, { backgroundColor: colors.serenity100 }]}
+            >
+              <Ionicons name="checkbox" size={20} color={colors.serenity600} />
+            </View>
+            <Text style={[styles.cardEyebrow, { color: colors.serenity600 }]}>
+              {todoReady && todoActive != null && todoActive > 0
+                ? `${todoActive} open`
+                : "Tasks"}
+            </Text>
+          </View>
+          <Text style={[styles.cardTitle, { color: p.text }]}>Todo List</Text>
+          <Text style={[styles.cardBody, { color: p.textMuted }]}>
+            Capture tasks, check them off, and clear what’s done.
+          </Text>
+          {todoReady && (todoTotal ?? 0) > 0 ? (
+            <View style={styles.progressBlock}>
+              <View style={styles.progressMeta}>
+                <Text style={[styles.cardMeta, { color: p.textSoft }]}>
+                  {todoDone}/{todoTotal} done
+                </Text>
+                <Text style={[styles.cardMeta, { color: colors.serenity600 }]}>
+                  {Math.round(((todoDone ?? 0) / (todoTotal || 1)) * 100)}%
+                </Text>
+              </View>
+              <ProgressBar
+                value={todoDone ?? 0}
+                max={todoTotal ?? 1}
+                color={colors.serenity500}
+                trackColor={track}
+              />
+            </View>
+          ) : (
+            <Text style={[styles.cardCta, { color: colors.serenity600 }]}>
+              Open Todos
             </Text>
           )}
         </Pressable>

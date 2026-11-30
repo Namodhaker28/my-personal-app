@@ -122,12 +122,63 @@ export function WorkoutPlanScreen() {
     };
   }, [load]);
 
+  function optimisticProgress(
+    exercises: WorkoutExercise[],
+    completedIds: number[]
+  ): WorkoutPlanState["progress"] {
+    const total = exercises.length;
+    const completed = completedIds.filter((cid) =>
+      exercises.some((e) => e.id === cid)
+    ).length;
+    const percentage = total ? Math.round((completed / total) * 100) : 0;
+    let message = "Ready to train";
+    if (completed === 0) message = "Ready to train";
+    else if (percentage < 40) message = "Warming up";
+    else if (percentage < 70) message = "In the zone";
+    else if (percentage < 100) message = "Almost done";
+    else message = "Workout crushed";
+
+    const byGroup: Record<string, { name: string; done: number; total: number }> =
+      {};
+    for (const ex of exercises) {
+      if (!byGroup[ex.muscleGroup]) {
+        byGroup[ex.muscleGroup] = {
+          name: ex.muscleGroup,
+          done: 0,
+          total: 0,
+        };
+      }
+      byGroup[ex.muscleGroup].total += 1;
+      if (completedIds.includes(ex.id)) byGroup[ex.muscleGroup].done += 1;
+    }
+    const groups = Object.values(byGroup).map((g) => ({
+      ...g,
+      percentage: g.total ? Math.round((g.done / g.total) * 100) : 0,
+    }));
+
+    return { completed, total, percentage, message, groups };
+  }
+
   async function onToggle(id: number) {
     if (!state) return;
+
+    const previous = state;
+    const wasChecked = state.completedIds.includes(id);
+    const nextCompletedIds = wasChecked
+      ? state.completedIds.filter((cid) => cid !== id)
+      : [...state.completedIds, id];
+    const nextProgress = optimisticProgress(state.exercises, nextCompletedIds);
+
+    setState({
+      ...state,
+      completedIds: nextCompletedIds,
+      progress: nextProgress,
+    });
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+
     try {
       const data = await toggleExercise(id);
       setState(data);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       if (data.events?.allComplete) {
         showToast("Workout complete — nice work!");
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -137,6 +188,7 @@ export function WorkoutPlanScreen() {
         );
       }
     } catch (err) {
+      setState(previous);
       Alert.alert("Error", err instanceof Error ? err.message : "Toggle failed");
     }
   }

@@ -5,6 +5,7 @@ const cors = require("cors");
 const { connectDB } = require("./config/db");
 const morningFlowRoutes = require("./routes/morningFlow");
 const workoutPlanRoutes = require("./routes/workoutPlan");
+const todoRoutes = require("./routes/todos");
 
 const PORT = Number(process.env.PORT) || 4000;
 const MONGODB_URI =
@@ -37,6 +38,7 @@ app.get("/health", (_req, res) => {
 
 app.use("/api/morning-flow", morningFlowRoutes);
 app.use("/api/workout-plan", workoutPlanRoutes);
+app.use("/api/todos", todoRoutes);
 
 // Local: listen. Vercel: export the app (no listen).
 if (!process.env.VERCEL) {

@@ -12,6 +12,7 @@ import type { RootTabParamList } from "./src/navigation";
 import { TabBarIcon } from "./src/components/TabBarIcon";
 import { HomeScreen } from "./src/screens/HomeScreen";
 import { MorningFlowScreen } from "./src/screens/MorningFlowScreen";
+import { TodoListScreen } from "./src/screens/TodoListScreen";
 import { WorkoutPlanScreen } from "./src/screens/WorkoutPlanScreen";
 import { colors } from "./src/theme";
 
@@ -101,6 +102,21 @@ function Tabs() {
           tabBarIcon: ({ color, focused }) => (
             <TabBarIcon
               name={focused ? "barbell" : "barbell-outline"}
+              color={color}
+              focused={focused}
+            />
+          ),
+        }}
+      />
+      <Tab.Screen
+        name="TodoList"
+        component={TodoListScreen}
+        options={{
+          title: "Todos",
+          tabBarActiveTintColor: colors.serenity600,
+          tabBarIcon: ({ color, focused }) => (
+            <TabBarIcon
+              name={focused ? "checkbox" : "checkbox-outline"}
               color={color}
               focused={focused}
             />
