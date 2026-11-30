@@ -83,6 +83,7 @@ const WEEKLY_PLAN = {
       { name: "Resistance band rows", sets: "3", reps: "12", muscleGroup: "Back" },
       { name: "Glute bridges", sets: "3", reps: "15", muscleGroup: "Legs" },
       { name: "Shoulder press", sets: "2", reps: "12", muscleGroup: "Shoulders" },
+      { name: "Bicep curls", sets: "3", reps: "12", muscleGroup: "Arms" },
       { name: "Plank", sets: "2", reps: "30 sec", muscleGroup: "Core" },
     ]),
   },
@@ -113,6 +114,7 @@ const WEEKLY_PLAN = {
         reps: "12",
         muscleGroup: "Triceps",
       },
+      { name: "Bicep curls", sets: "3", reps: "12", muscleGroup: "Arms" },
     ]),
   },
   3: {
@@ -122,6 +124,7 @@ const WEEKLY_PLAN = {
     durationNote: "30 min jogging + 30 min workout",
     emoji: "🏋️",
     exercises: withJog([
+      { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
       { name: "Resistance band rows", sets: "3", reps: "12", muscleGroup: "Back" },
       {
         name: "Resistance band bicep curls",
@@ -146,11 +149,13 @@ const WEEKLY_PLAN = {
     durationNote: "30 min jogging + 30 min workout",
     emoji: "🎯",
     exercises: withJog([
+      { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
       { name: "Crunches", sets: "3", reps: "15", muscleGroup: "Abs" },
       { name: "Leg raises", sets: "3", reps: "12", muscleGroup: "Abs" },
       { name: "Plank", sets: "3", reps: "30 sec", muscleGroup: "Core" },
       { name: "Bicycle crunches", sets: "3", reps: "20", muscleGroup: "Abs" },
       { name: "Mountain climbers", sets: "2", reps: "20", muscleGroup: "Core" },
+      { name: "Bicep curls", sets: "3", reps: "12", muscleGroup: "Arms" },
     ]),
   },
   5: {
@@ -160,6 +165,7 @@ const WEEKLY_PLAN = {
     durationNote: "30 min jogging + 30 min workout",
     emoji: "💪",
     exercises: withJog([
+      { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
       {
         name: "Resistance band shoulder press",
         sets: "3",
@@ -189,6 +195,7 @@ const WEEKLY_PLAN = {
       { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
       { name: "Resistance band rows", sets: "3", reps: "12", muscleGroup: "Back" },
       { name: "Shoulder press", sets: "2", reps: "12", muscleGroup: "Shoulders" },
+      { name: "Bicep curls", sets: "3", reps: "12", muscleGroup: "Arms" },
       { name: "Plank", sets: "2", reps: "30 sec", muscleGroup: "Core" },
     ]),
   },
@@ -196,6 +203,7 @@ const WEEKLY_PLAN = {
 
 const WORKOUT_RULES = [
   "Warm up for 3–5 minutes before resistance exercises.",
+  "Push-ups and bicep curls are daily — build arm size and strength consistently.",
   "Rest 30–60 seconds between sets.",
   "Start with lighter resistance and increase gradually.",
   "Maintain correct form rather than rushing repetitions.",
