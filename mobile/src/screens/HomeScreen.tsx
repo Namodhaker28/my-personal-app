@@ -252,14 +252,14 @@ export function HomeScreen({ navigation }: Props) {
             <Text style={[styles.cardEyebrow, { color: colors.serenity600 }]}>
               {todoReady && todoActive != null && todoActive > 0
                 ? `${todoActive} open`
-                : "Daily + Tasks"}
+                : "One list"}
             </Text>
           </View>
           <Text style={[styles.cardTitle, { color: p.text }]}>Todo List</Text>
           <Text style={[styles.cardBody, { color: p.textMuted }]}>
             {todoReady
-              ? `Daily ${todoDailyActive ?? 0} open · Tasks ${todoTaskActive ?? 0} open`
-              : "Daily checklist plus longer-running tasks."}
+              ? `☀ ${todoDailyActive ?? 0} daily · ⚑ ${todoTaskActive ?? 0} tasks`
+              : "Tag items Daily or Task, then filter the list."}
           </Text>
           {loading && !todoReady ? (
             <CardSkeleton accent={colors.serenity500} dark={dark} />

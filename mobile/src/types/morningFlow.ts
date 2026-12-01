@@ -7,6 +7,8 @@ export type RoutineItem = {
   timeBlock: string;
   description: string;
   timers: number[];
+  /** When true, shown under Optional — not required for the daily streak */
+  optional?: boolean;
 };
 
 export type CategoryProgress = {

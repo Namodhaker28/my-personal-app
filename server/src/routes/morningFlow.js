@@ -50,7 +50,17 @@ function touchDays(doc) {
   doc.markModified("days");
 }
 
-function evaluateStreak(doc, dateKey, completedCount) {
+function countEssentialCompleted(completedIds) {
+  const essentialIds = new Set(
+    ROUTINE_ITEMS.filter((item) => !item.optional).map((item) => item.id)
+  );
+  return completedIds.filter((id) => essentialIds.has(id)).length;
+}
+
+function evaluateStreak(doc, dateKey, completedIds) {
+  const completedCount = Array.isArray(completedIds)
+    ? countEssentialCompleted(completedIds)
+    : Number(completedIds) || 0;
   const thresholdMet = completedCount >= STREAK_THRESHOLD;
   let streakUpdated = false;
 
@@ -168,17 +178,19 @@ router.patch("/today/toggle/:taskId", async (req, res) => {
     const day = getOrCreateToday(doc, dateKey);
 
     const index = day.completedIds.indexOf(taskId);
-    const wasAllCompleted = day.completedIds.length === ROUTINE_ITEMS.length;
+    const wasEssentialsDone =
+      countEssentialCompleted(day.completedIds) >= STREAK_THRESHOLD;
 
     if (index === -1) day.completedIds.push(taskId);
     else day.completedIds.splice(index, 1);
 
-    const streakUpdated = evaluateStreak(doc, dateKey, day.completedIds.length);
+    const streakUpdated = evaluateStreak(doc, dateKey, day.completedIds);
     touchDays(doc);
     await doc.save();
 
-    const allComplete =
-      !wasAllCompleted && day.completedIds.length === ROUTINE_ITEMS.length;
+    const essentialsDone =
+      countEssentialCompleted(day.completedIds) >= STREAK_THRESHOLD;
+    const allComplete = !wasEssentialsDone && essentialsDone;
 
     res.json({
       ...serializeState(doc, dateKey),
@@ -224,7 +236,7 @@ router.post("/today/reset", async (req, res) => {
     const day = getOrCreateToday(doc, dateKey);
 
     day.completedIds = [];
-    evaluateStreak(doc, dateKey, 0);
+    evaluateStreak(doc, dateKey, []);
     touchDays(doc);
     await doc.save();
 

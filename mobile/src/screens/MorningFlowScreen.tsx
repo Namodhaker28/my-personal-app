@@ -6,7 +6,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
   useColorScheme,
 } from "react-native";
@@ -15,7 +14,6 @@ import * as Haptics from "expo-haptics";
 import {
   fetchToday,
   resetToday,
-  savePriorities,
   toggleTask,
   updateTheme,
 } from "../api/morningFlow";
@@ -74,20 +72,12 @@ export function MorningFlowScreen() {
   const [resetVisible, setResetVisible] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [timer, setTimer] = useState<TimerState | null>(null);
-  const [prioritySaveLabel, setPrioritySaveLabel] = useState("Auto-saved");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const priorityDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingPrioritiesRef = useRef<string[] | null>(null);
-  const stateRef = useRef<MorningFlowState | null>(null);
   const { syncing, beginSync, endSync } = useSyncing();
 
   const p = palette(themeMode);
   const dark = themeMode === "dark";
-
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -95,50 +85,11 @@ export function MorningFlowScreen() {
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
-  const flushPriorities = useCallback(async () => {
-    const priorities = pendingPrioritiesRef.current;
-    const current = stateRef.current;
-    if (!priorities || !current) return;
-
-    pendingPrioritiesRef.current = null;
-    if (priorityDebounceRef.current) {
-      clearTimeout(priorityDebounceRef.current);
-      priorityDebounceRef.current = null;
-    }
-
-    setPrioritySaveLabel("Saving…");
-    beginSync();
-    try {
-      const data = await savePriorities(priorities);
-      // Keep any newer local draft the user typed while the request was in flight.
-      if (pendingPrioritiesRef.current) {
-        setState({
-          ...data,
-          priorities: pendingPrioritiesRef.current as MorningFlowState["priorities"],
-        });
-      } else {
-        setState(data);
-        setPrioritySaveLabel("Auto-saved");
-      }
-    } catch {
-      // Keep local draft; next edit / flush retries.
-      setPrioritySaveLabel("Save failed — retrying");
-      pendingPrioritiesRef.current = priorities;
-      if (priorityDebounceRef.current) clearTimeout(priorityDebounceRef.current);
-      priorityDebounceRef.current = setTimeout(() => {
-        void flushPriorities();
-      }, 5000);
-    } finally {
-      endSync();
-    }
-  }, [beginSync, endSync]);
-
   const load = useCallback(async () => {
     try {
       setError(null);
       const data = await fetchToday();
       setState(data);
-      setPrioritySaveLabel("Auto-saved");
       if (data.theme === "light" || data.theme === "dark") {
         setThemeMode(data.theme);
       } else {
@@ -156,13 +107,6 @@ export function MorningFlowScreen() {
     return () => {
       if (toastTimer.current) clearTimeout(toastTimer.current);
       if (intervalRef.current) clearInterval(intervalRef.current);
-      if (priorityDebounceRef.current) clearTimeout(priorityDebounceRef.current);
-      // Best-effort flush of pending priorities on leave.
-      const pending = pendingPrioritiesRef.current;
-      if (pending) {
-        pendingPrioritiesRef.current = null;
-        void savePriorities(pending).catch(() => {});
-      }
     };
   }, [load]);
 
@@ -195,9 +139,26 @@ export function MorningFlowScreen() {
 
   const filteredItems = useMemo(() => {
     if (!state) return [];
-    if (filter === "All") return state.routineItems;
-    return state.routineItems.filter((item) => item.category === filter);
+    const base =
+      filter === "All"
+        ? state.routineItems
+        : state.routineItems.filter((item) => item.category === filter);
+    return [...base].sort((a, b) => {
+      const aOpt = a.optional ? 1 : 0;
+      const bOpt = b.optional ? 1 : 0;
+      if (aOpt !== bOpt) return aOpt - bOpt;
+      return a.id - b.id;
+    });
   }, [state, filter]);
+
+  const essentialItems = useMemo(
+    () => filteredItems.filter((item) => !item.optional),
+    [filteredItems]
+  );
+  const optionalItems = useMemo(
+    () => filteredItems.filter((item) => item.optional),
+    [filteredItems]
+  );
 
   async function onToggle(id: number) {
     if (!state) return;
@@ -215,10 +176,13 @@ export function MorningFlowScreen() {
       completedIds: nextCompletedIds,
       progress: nextProgress,
     };
-    const becomingComplete =
-      !wasChecked &&
-      nextProgress.total > 0 &&
-      nextProgress.completed === nextProgress.total;
+    const essentialIds = state.routineItems
+      .filter((item) => !item.optional)
+      .map((item) => item.id);
+    const essentialsDone = essentialIds.every((id) =>
+      nextCompletedIds.includes(id)
+    );
+    const becomingComplete = !wasChecked && essentialsDone;
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     beginSync();
@@ -229,7 +193,7 @@ export function MorningFlowScreen() {
       request: () => toggleTask(id),
       onSuccess: (data) => {
         if (data.events?.allComplete || becomingComplete) {
-          showToast("✨ All 9 morning steps complete!");
+          showToast("✨ Daily essentials complete!");
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         } else if (data.events?.streakUpdated) {
           showToast(
@@ -247,21 +211,6 @@ export function MorningFlowScreen() {
       },
     });
     endSync();
-  }
-
-  function onPriorityChange(index: number, value: string) {
-    if (!state) return;
-
-    const priorities = [...state.priorities] as string[];
-    priorities[index] = value;
-    pendingPrioritiesRef.current = priorities;
-    setState({ ...state, priorities });
-    setPrioritySaveLabel("Waiting 5s…");
-
-    if (priorityDebounceRef.current) clearTimeout(priorityDebounceRef.current);
-    priorityDebounceRef.current = setTimeout(() => {
-      void flushPriorities();
-    }, 5000);
   }
 
   async function onReset() {
@@ -316,6 +265,143 @@ export function MorningFlowScreen() {
       isPaused: false,
     });
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+  }
+
+  function renderTaskCard(item: RoutineItem) {
+    if (!state) return null;
+    const checked = state.completedIds.includes(item.id);
+    const badge = categoryBadge(item.category, dark);
+    return (
+      <Pressable
+        key={item.id}
+        onPress={() => onToggle(item.id)}
+        style={[
+          styles.taskCard,
+          {
+            backgroundColor: checked
+              ? dark
+                ? "#1A191680"
+                : "#F4F0E899"
+              : p.card,
+            borderColor: p.border,
+            opacity: checked ? 0.78 : item.optional ? 0.92 : 1,
+          },
+        ]}
+      >
+        <View style={styles.taskRow}>
+          <View
+            style={[
+              styles.check,
+              checked
+                ? { backgroundColor: colors.sage500, borderColor: colors.sage500 }
+                : { borderColor: dark ? colors.stone500 : colors.stone300 },
+            ]}
+          >
+            {checked ? <Text style={styles.checkMark}>✓</Text> : null}
+          </View>
+          <View style={{ flex: 1 }}>
+            <View style={styles.taskMeta}>
+              <Text style={[styles.taskId, { color: p.textSoft }]}>#{item.id}</Text>
+              <Text
+                style={[
+                  styles.taskTitle,
+                  {
+                    color: checked ? p.textSoft : p.text,
+                    textDecorationLine: checked ? "line-through" : "none",
+                  },
+                ]}
+              >
+                {item.title}
+              </Text>
+            </View>
+            <View style={styles.badges}>
+              <View style={[styles.badge, { backgroundColor: badge.bg }]}>
+                <Text style={[styles.badgeText, { color: badge.text }]}>
+                  {item.category}
+                </Text>
+              </View>
+              <View
+                style={[
+                  styles.badge,
+                  { backgroundColor: dark ? colors.stone800 : colors.sand100 },
+                ]}
+              >
+                <Text style={[styles.badgeText, { color: p.textMuted }]}>
+                  {item.timeBlock}
+                </Text>
+              </View>
+              {item.optional ? (
+                <View
+                  style={[
+                    styles.badge,
+                    { backgroundColor: dark ? "#451a0399" : colors.amber100 },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.badgeText,
+                      { color: dark ? "#FCD34D" : colors.amber700 },
+                    ]}
+                  >
+                    Optional
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text
+              style={[
+                styles.taskDesc,
+                { color: checked ? p.textSoft : p.textMuted },
+              ]}
+              numberOfLines={3}
+            >
+              {item.description}
+            </Text>
+            {!checked && item.timers.length > 0 ? (
+              <View style={styles.timerRow}>
+                {item.timers.map((mins) => {
+                  const active =
+                    timer?.taskId === item.id &&
+                    timer.totalSeconds === mins * 60;
+                  return (
+                    <Pressable
+                      key={mins}
+                      onPress={(e) => {
+                        e.stopPropagation?.();
+                        startTimer(item, mins);
+                      }}
+                      style={[
+                        styles.miniTimer,
+                        active
+                          ? {
+                              backgroundColor: colors.amber500,
+                              borderColor: colors.amber500,
+                            }
+                          : {
+                              backgroundColor: dark
+                                ? colors.sand950
+                                : colors.sand50,
+                              borderColor: p.border,
+                            },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.miniTimerText,
+                          { color: active ? colors.white : p.textMuted },
+                        ]}
+                      >
+                        ▶ {mins}m
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            ) : null}
+          </View>
+        </View>
+      </Pressable>
+    );
   }
 
   if (loading) {
@@ -429,60 +515,6 @@ export function MorningFlowScreen() {
           </View>
         </View>
 
-        <View style={[styles.card, { backgroundColor: p.card, borderColor: p.border }]}>
-          <View style={styles.priorityHeader}>
-            <View style={styles.priorityTitleRow}>
-              <View style={styles.priorityBadge}>
-                <Text style={styles.priorityBadgeText}>3</Text>
-              </View>
-              <Text style={[styles.cardHeading, { color: p.text }]}>Today's Top 3 Priorities</Text>
-            </View>
-            <Text
-              style={[
-                styles.tiny,
-                {
-                  color:
-                    prioritySaveLabel === "Auto-saved"
-                      ? p.textSoft
-                      : prioritySaveLabel.startsWith("Save failed")
-                        ? colors.rose300
-                        : colors.amber600,
-                },
-              ]}
-            >
-              {prioritySaveLabel}
-            </Text>
-          </View>
-          {[0, 1, 2].map((idx) => (
-            <View key={idx} style={styles.priorityRow}>
-              <Text style={[styles.priorityNum, { color: p.textSoft }]}>{idx + 1}.</Text>
-              <TextInput
-                value={state.priorities[idx] || ""}
-                onChangeText={(v) => onPriorityChange(idx, v)}
-                onBlur={() => {
-                  if (pendingPrioritiesRef.current) void flushPriorities();
-                }}
-                placeholder={
-                  idx === 0
-                    ? "Main deep work goal..."
-                    : idx === 1
-                      ? "Second key outcome..."
-                      : "Personal / health win..."
-                }
-                placeholderTextColor={p.textSoft}
-                style={[
-                  styles.priorityInput,
-                  {
-                    backgroundColor: dark ? colors.sand950 : colors.sand50,
-                    borderColor: p.border,
-                    color: p.text,
-                  },
-                ]}
-              />
-            </View>
-          ))}
-        </View>
-
         {timer ? (
           <View style={[styles.timerBanner, { backgroundColor: p.timerBg }]}>
             <View>
@@ -509,10 +541,10 @@ export function MorningFlowScreen() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filters}>
           {(
             [
-              ["All", "All Steps (9)"],
-              ["Fitness", "🌿 Fitness (4)"],
-              ["Productivity", "⚡ Productivity (4)"],
-              ["Peace of Mind", "🧘 Peace of Mind (1)"],
+              ["All", `All (${state.routineItems.length})`],
+              ["Fitness", "Fitness"],
+              ["Productivity", "Productivity"],
+              ["Peace of Mind", "Peace of Mind"],
             ] as const
           ).map(([key, label]) => {
             const active = filter === key;
@@ -536,120 +568,50 @@ export function MorningFlowScreen() {
         </ScrollView>
 
         <View style={{ gap: 12, marginTop: 8 }}>
-          {filteredItems.map((item) => {
-            const checked = state.completedIds.includes(item.id);
-            const badge = categoryBadge(item.category, dark);
-            return (
-              <Pressable
-                key={item.id}
-                onPress={() => onToggle(item.id)}
-                style={[
-                  styles.taskCard,
-                  {
-                    backgroundColor: checked
-                      ? dark
-                        ? "#1A191680"
-                        : "#F4F0E899"
-                      : p.card,
-                    borderColor: p.border,
-                    opacity: checked ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.taskRow}>
-                  <View
-                    style={[
-                      styles.check,
-                      checked
-                        ? { backgroundColor: colors.sage500, borderColor: colors.sage500 }
-                        : { borderColor: dark ? colors.stone500 : colors.stone300 },
-                    ]}
-                  >
-                    {checked ? <Text style={styles.checkMark}>✓</Text> : null}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.taskMeta}>
-                      <Text style={[styles.taskId, { color: p.textSoft }]}>#{item.id}</Text>
-                      <Text
-                        style={[
-                          styles.taskTitle,
-                          {
-                            color: checked ? p.textSoft : p.text,
-                            textDecorationLine: checked ? "line-through" : "none",
-                          },
-                        ]}
-                      >
-                        {item.title}
-                      </Text>
-                    </View>
-                    <View style={styles.badges}>
-                      <View style={[styles.badge, { backgroundColor: badge.bg }]}>
-                        <Text style={[styles.badgeText, { color: badge.text }]}>
-                          {item.category}
-                        </Text>
-                      </View>
-                      <View
-                        style={[
-                          styles.badge,
-                          { backgroundColor: dark ? colors.stone800 : colors.sand100 },
-                        ]}
-                      >
-                        <Text style={[styles.badgeText, { color: p.textMuted }]}>
-                          {item.timeBlock}
-                        </Text>
-                      </View>
-                    </View>
-                    <Text style={[styles.taskDesc, { color: checked ? p.textSoft : p.textMuted }]}>
-                      {item.description}
-                    </Text>
-                    {!checked && item.timers.length > 0 ? (
-                      <View style={styles.timerRow}>
-                        {item.timers.map((mins) => {
-                          const active =
-                            timer?.taskId === item.id &&
-                            timer.totalSeconds === mins * 60;
-                          return (
-                            <Pressable
-                              key={mins}
-                              onPress={(e) => {
-                                e.stopPropagation?.();
-                                startTimer(item, mins);
-                              }}
-                              style={[
-                                styles.miniTimer,
-                                active
-                                  ? { backgroundColor: colors.amber500, borderColor: colors.amber500 }
-                                  : {
-                                      backgroundColor: dark ? colors.sand950 : colors.sand50,
-                                      borderColor: p.border,
-                                    },
-                              ]}
-                            >
-                              <Text
-                                style={[
-                                  styles.miniTimerText,
-                                  { color: active ? colors.white : p.textMuted },
-                                ]}
-                              >
-                                ▶ {mins}m
-                              </Text>
-                            </Pressable>
-                          );
-                        })}
-                      </View>
-                    ) : null}
-                  </View>
-                </View>
-              </Pressable>
-            );
-          })}
+          {essentialItems.length > 0 ? (
+            <View style={styles.sectionHead}>
+              <Text style={[styles.sectionHeadTitle, { color: p.text }]}>
+                Daily essentials
+              </Text>
+              <Text style={[styles.sectionHeadMeta, { color: p.textSoft }]}>
+                {
+                  essentialItems.filter((item) =>
+                    state.completedIds.includes(item.id)
+                  ).length
+                }
+                /{essentialItems.length}
+              </Text>
+            </View>
+          ) : null}
+
+          {essentialItems.map((item) => renderTaskCard(item))}
+
+          {optionalItems.length > 0 ? (
+            <View style={[styles.sectionHead, { marginTop: 8 }]}>
+              <Text style={[styles.sectionHeadTitle, { color: p.textMuted }]}>
+                Optional
+              </Text>
+              <Text style={[styles.sectionHeadMeta, { color: p.textSoft }]}>
+                {
+                  optionalItems.filter((item) =>
+                    state.completedIds.includes(item.id)
+                  ).length
+                }
+                /{optionalItems.length}
+              </Text>
+            </View>
+          ) : null}
+
+          {optionalItems.map((item) => renderTaskCard(item))}
         </View>
 
         <View style={styles.footer}>
           <Text style={[styles.tiny, { color: p.textSoft }]}>
+            Essentials drive your streak. Optional steps are bonus.
+          </Text>
+          <Text style={[styles.tiny, { color: p.textSoft }]}>
             Automatically resets each morning at midnight.
           </Text>
-          <Text style={[styles.tiny, { color: p.textSoft }]}>Win the morning, win the day.</Text>
         </View>
       </ScrollView>
 
@@ -658,7 +620,7 @@ export function MorningFlowScreen() {
           <View style={[styles.modalCard, { backgroundColor: p.card }]}>
             <Text style={[styles.modalTitle, { color: p.text }]}>Reset Today's Progress?</Text>
             <Text style={[styles.modalBody, { color: p.textMuted }]}>
-              This will uncheck all 9 routine steps and stop any active timers for today. Your
+              This will uncheck all routine steps and stop any active timers for today. Your
               streak history will remain intact.
             </Text>
             <View style={styles.modalActions}>
@@ -800,40 +762,24 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   catFill: { height: "100%", borderRadius: 999 },
-  priorityHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 12,
-  },
-  priorityTitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
-  priorityBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 8,
-    backgroundColor: colors.serenity100,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  priorityBadgeText: { fontSize: 11, fontWeight: "800", color: colors.serenity600 },
   cardHeading: { fontSize: 14, fontWeight: "800" },
   tiny: { fontSize: 11 },
-  priorityRow: { marginBottom: 8 },
-  priorityNum: {
-    position: "absolute",
-    left: 12,
-    top: 12,
-    zIndex: 1,
+  sectionHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 2,
+    marginBottom: 2,
+  },
+  sectionHeadTitle: {
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+  sectionHeadMeta: {
     fontSize: 12,
     fontWeight: "700",
-  },
-  priorityInput: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingLeft: 28,
-    paddingRight: 12,
-    fontSize: 14,
   },
   timerBanner: {
     borderRadius: 18,
