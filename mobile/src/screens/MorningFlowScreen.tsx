@@ -74,12 +74,20 @@ export function MorningFlowScreen() {
   const [resetVisible, setResetVisible] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [timer, setTimer] = useState<TimerState | null>(null);
+  const [prioritySaveLabel, setPrioritySaveLabel] = useState("Auto-saved");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const priorityDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingPrioritiesRef = useRef<string[] | null>(null);
+  const stateRef = useRef<MorningFlowState | null>(null);
   const { syncing, beginSync, endSync } = useSyncing();
 
   const p = palette(themeMode);
   const dark = themeMode === "dark";
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -87,11 +95,50 @@ export function MorningFlowScreen() {
     toastTimer.current = setTimeout(() => setToast(null), 3200);
   }, []);
 
+  const flushPriorities = useCallback(async () => {
+    const priorities = pendingPrioritiesRef.current;
+    const current = stateRef.current;
+    if (!priorities || !current) return;
+
+    pendingPrioritiesRef.current = null;
+    if (priorityDebounceRef.current) {
+      clearTimeout(priorityDebounceRef.current);
+      priorityDebounceRef.current = null;
+    }
+
+    setPrioritySaveLabel("Saving…");
+    beginSync();
+    try {
+      const data = await savePriorities(priorities);
+      // Keep any newer local draft the user typed while the request was in flight.
+      if (pendingPrioritiesRef.current) {
+        setState({
+          ...data,
+          priorities: pendingPrioritiesRef.current as MorningFlowState["priorities"],
+        });
+      } else {
+        setState(data);
+        setPrioritySaveLabel("Auto-saved");
+      }
+    } catch {
+      // Keep local draft; next edit / flush retries.
+      setPrioritySaveLabel("Save failed — retrying");
+      pendingPrioritiesRef.current = priorities;
+      if (priorityDebounceRef.current) clearTimeout(priorityDebounceRef.current);
+      priorityDebounceRef.current = setTimeout(() => {
+        void flushPriorities();
+      }, 5000);
+    } finally {
+      endSync();
+    }
+  }, [beginSync, endSync]);
+
   const load = useCallback(async () => {
     try {
       setError(null);
       const data = await fetchToday();
       setState(data);
+      setPrioritySaveLabel("Auto-saved");
       if (data.theme === "light" || data.theme === "dark") {
         setThemeMode(data.theme);
       } else {
@@ -109,6 +156,13 @@ export function MorningFlowScreen() {
     return () => {
       if (toastTimer.current) clearTimeout(toastTimer.current);
       if (intervalRef.current) clearInterval(intervalRef.current);
+      if (priorityDebounceRef.current) clearTimeout(priorityDebounceRef.current);
+      // Best-effort flush of pending priorities on leave.
+      const pending = pendingPrioritiesRef.current;
+      if (pending) {
+        pendingPrioritiesRef.current = null;
+        void savePriorities(pending).catch(() => {});
+      }
     };
   }, [load]);
 
@@ -195,24 +249,19 @@ export function MorningFlowScreen() {
     endSync();
   }
 
-  async function onPriorityChange(index: number, value: string) {
+  function onPriorityChange(index: number, value: string) {
     if (!state) return;
-    const previous = state;
+
     const priorities = [...state.priorities] as string[];
     priorities[index] = value;
-    const next = { ...state, priorities };
-    beginSync();
-    await optimisticUpdate({
-      previous,
-      next,
-      setState,
-      request: () => savePriorities(priorities),
-      onError: () => {
-        // keep typed draft locally; next edit retries
-        setState(next);
-      },
-    });
-    endSync();
+    pendingPrioritiesRef.current = priorities;
+    setState({ ...state, priorities });
+    setPrioritySaveLabel("Waiting 5s…");
+
+    if (priorityDebounceRef.current) clearTimeout(priorityDebounceRef.current);
+    priorityDebounceRef.current = setTimeout(() => {
+      void flushPriorities();
+    }, 5000);
   }
 
   async function onReset() {
@@ -388,7 +437,21 @@ export function MorningFlowScreen() {
               </View>
               <Text style={[styles.cardHeading, { color: p.text }]}>Today's Top 3 Priorities</Text>
             </View>
-            <Text style={[styles.tiny, { color: p.textSoft }]}>Auto-saved</Text>
+            <Text
+              style={[
+                styles.tiny,
+                {
+                  color:
+                    prioritySaveLabel === "Auto-saved"
+                      ? p.textSoft
+                      : prioritySaveLabel.startsWith("Save failed")
+                        ? colors.rose300
+                        : colors.amber600,
+                },
+              ]}
+            >
+              {prioritySaveLabel}
+            </Text>
           </View>
           {[0, 1, 2].map((idx) => (
             <View key={idx} style={styles.priorityRow}>
@@ -396,6 +459,9 @@ export function MorningFlowScreen() {
               <TextInput
                 value={state.priorities[idx] || ""}
                 onChangeText={(v) => onPriorityChange(idx, v)}
+                onBlur={() => {
+                  if (pendingPrioritiesRef.current) void flushPriorities();
+                }}
                 placeholder={
                   idx === 0
                     ? "Main deep work goal..."
