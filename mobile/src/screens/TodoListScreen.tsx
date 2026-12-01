@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
-  Alert,
   FlatList,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   StyleSheet,
@@ -24,16 +23,25 @@ import {
   updateTodo,
 } from "../api/todos";
 import { ProgressBar } from "../components/ProgressBar";
+import { SectionLoader, SyncBadge } from "../components/SectionLoader";
+import { useSyncing } from "../hooks/useSyncing";
+import { optimisticUpdate } from "../lib/optimistic";
+import { withTodoItems } from "../lib/progress";
 import { colors, palette, type ThemeMode } from "../theme";
 import type { TodoItem, TodoListState } from "../types/todos";
 
 type Filter = "all" | "active" | "done";
+type ConfirmState =
+  | { type: "delete"; item: TodoItem }
+  | { type: "clear" }
+  | null;
 
 export function TodoListScreen() {
   const systemScheme = useColorScheme();
   const themeMode: ThemeMode = systemScheme === "dark" ? "dark" : "light";
   const p = palette(themeMode);
   const dark = themeMode === "dark";
+  const { syncing, beginSync, endSync } = useSyncing();
 
   const [state, setState] = useState<TodoListState | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,14 +50,31 @@ export function TodoListScreen() {
   const [filter, setFilter] = useState<Filter>("all");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tempId = useRef(-1);
+  const stateRef = useRef<TodoListState | null>(null);
+  const savingRef = useRef(false);
+  const editDraftRef = useRef("");
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
+
+  useEffect(() => {
+    editDraftRef.current = editDraft;
+  }, [editDraft]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
     if (toastTimer.current) clearTimeout(toastTimer.current);
     toastTimer.current = setTimeout(() => setToast(null), 2600);
   }, []);
+
+  const showError = useCallback((message: string) => {
+    showToast(message);
+  }, [showToast]);
 
   const load = useCallback(async () => {
     try {
@@ -79,107 +104,191 @@ export function TodoListScreen() {
 
   async function onAdd() {
     const title = draft.trim();
-    if (!title) return;
-    try {
-      const data = await addTodo(title);
-      setState(data);
-      setDraft("");
-      setFilter("all");
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (err) {
-      Alert.alert("Error", err instanceof Error ? err.message : "Add failed");
-    }
+    const current = stateRef.current;
+    if (!title || !current) return;
+
+    const previous = current;
+    const optimisticItem: TodoItem = {
+      id: tempId.current--,
+      title,
+      completed: false,
+      createdAt: new Date().toISOString(),
+      completedAt: null,
+    };
+    const next = withTodoItems(current, [optimisticItem, ...current.items]);
+
+    setDraft("");
+    setFilter("all");
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    beginSync();
+
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => addTodo(title),
+      onError: (err) => {
+        setDraft(title);
+        showError(err instanceof Error ? err.message : "Add failed");
+      },
+    });
+    endSync();
   }
 
   async function onToggle(id: number) {
-    try {
-      const data = await toggleTodo(id);
-      setState(data);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      if (data.events?.allComplete) {
-        showToast("All todos done — nice work!");
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      }
-    } catch (err) {
-      Alert.alert("Error", err instanceof Error ? err.message : "Toggle failed");
-    }
+    const current = stateRef.current;
+    if (!current || editingId != null) return;
+
+    const previous = current;
+    const nextItems = current.items.map((item) => {
+      if (item.id !== id) return item;
+      const completed = !item.completed;
+      return {
+        ...item,
+        completed,
+        completedAt: completed ? new Date().toISOString() : null,
+      };
+    });
+    const next = withTodoItems(current, nextItems);
+    const willCompleteAll =
+      next.progress.total > 0 &&
+      next.progress.completed === next.progress.total &&
+      !previous.items.find((i) => i.id === id)?.completed;
+
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => toggleTodo(id),
+      onSuccess: (data) => {
+        if (data.events?.allComplete || willCompleteAll) {
+          showToast("All todos done — nice work!");
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }
+      },
+      onError: (err) => {
+        showError(err instanceof Error ? err.message : "Toggle failed");
+      },
+    });
+    endSync();
   }
 
   async function onDelete(id: number) {
-    try {
-      const data = await deleteTodo(id);
-      setState(data);
-      if (editingId === id) {
-        setEditingId(null);
-        setEditDraft("");
-      }
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-    } catch (err) {
-      Alert.alert("Error", err instanceof Error ? err.message : "Delete failed");
-    }
-  }
+    const current = stateRef.current;
+    if (!current) return;
 
-  function confirmDelete(item: TodoItem) {
-    Alert.alert("Delete todo?", item.title, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: () => onDelete(item.id),
+    const previous = current;
+    const next = withTodoItems(
+      current,
+      current.items.filter((item) => item.id !== id)
+    );
+
+    if (editingId === id) {
+      setEditingId(null);
+      setEditDraft("");
+    }
+    setConfirm(null);
+
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => deleteTodo(id),
+      onSuccess: () => showToast("Todo deleted."),
+      onError: (err) => {
+        showError(err instanceof Error ? err.message : "Delete failed");
       },
-    ]);
+    });
+    endSync();
   }
 
   function startEdit(item: TodoItem) {
+    savingRef.current = false;
     setEditingId(item.id);
     setEditDraft(item.title);
+    editDraftRef.current = item.title;
+  }
+
+  function cancelEdit() {
+    savingRef.current = false;
+    setEditingId(null);
+    setEditDraft("");
   }
 
   async function saveEdit() {
-    if (editingId == null) return;
-    const title = editDraft.trim();
+    if (savingRef.current) return;
+    const id = editingId;
+    const current = stateRef.current;
+    if (id == null || !current) return;
+
+    const title = editDraftRef.current.trim();
     if (!title) {
-      Alert.alert("Title required", "Todo title can’t be empty.");
+      showError("Todo title can’t be empty.");
       return;
     }
-    try {
-      const data = await updateTodo(editingId, title);
-      setState(data);
+
+    const existing = current.items.find((item) => item.id === id);
+    if (existing && existing.title === title) {
       setEditingId(null);
       setEditDraft("");
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch (err) {
-      Alert.alert("Error", err instanceof Error ? err.message : "Update failed");
+      return;
     }
+
+    savingRef.current = true;
+    const previous = current;
+    const next = withTodoItems(
+      current,
+      current.items.map((item) => (item.id === id ? { ...item, title } : item))
+    );
+
+    setEditingId(null);
+    setEditDraft("");
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    beginSync();
+    const result = await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => updateTodo(id, title),
+      onSuccess: () => showToast("Todo updated."),
+      onError: (err) => {
+        setEditingId(id);
+        setEditDraft(title);
+        editDraftRef.current = title;
+        showError(err instanceof Error ? err.message : "Update failed");
+      },
+    });
+    endSync();
+    savingRef.current = false;
+    void result;
   }
 
-  async function onClearCompleted() {
-    if (!state?.progress.completed) return;
-    Alert.alert(
-      "Clear completed?",
-      `Remove ${state.progress.completed} finished todo${
-        state.progress.completed === 1 ? "" : "s"
-      }.`,
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Clear",
-          style: "destructive",
-          onPress: async () => {
-            try {
-              const data = await clearCompletedTodos();
-              setState(data);
-              showToast("Completed todos cleared.");
-            } catch (err) {
-              Alert.alert(
-                "Error",
-                err instanceof Error ? err.message : "Clear failed"
-              );
-            }
-          },
-        },
-      ]
+  async function clearCompleted() {
+    const current = stateRef.current;
+    if (!current?.progress.completed) return;
+
+    const previous = current;
+    const next = withTodoItems(
+      current,
+      current.items.filter((item) => !item.completed)
     );
+    setConfirm(null);
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => clearCompletedTodos(),
+      onSuccess: () => showToast("Completed todos cleared."),
+      onError: (err) => {
+        showError(err instanceof Error ? err.message : "Clear failed");
+      },
+    });
+    endSync();
   }
 
   const track = dark ? colors.stone800 : colors.sand100;
@@ -193,7 +302,7 @@ export function TodoListScreen() {
           styles.row,
           {
             backgroundColor: p.card,
-            borderColor: p.border,
+            borderColor: editing ? colors.serenity500 : p.border,
             opacity: item.completed && !editing ? 0.72 : 1,
           },
         ]}
@@ -204,6 +313,7 @@ export function TodoListScreen() {
           style={styles.checkHit}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: item.completed }}
+          disabled={editing}
         >
           <View
             style={[
@@ -217,6 +327,7 @@ export function TodoListScreen() {
                 backgroundColor: item.completed
                   ? colors.serenity500
                   : "transparent",
+                opacity: editing ? 0.45 : 1,
               },
             ]}
           >
@@ -229,12 +340,15 @@ export function TodoListScreen() {
         {editing ? (
           <TextInput
             value={editDraft}
-            onChangeText={setEditDraft}
+            onChangeText={(value) => {
+              editDraftRef.current = value;
+              setEditDraft(value);
+            }}
             style={[styles.editInput, { color: p.text, borderColor: p.border }]}
             autoFocus
             returnKeyType="done"
             onSubmitEditing={saveEdit}
-            onBlur={saveEdit}
+            blurOnSubmit
             placeholderTextColor={p.textSoft}
           />
         ) : (
@@ -258,18 +372,51 @@ export function TodoListScreen() {
           </Pressable>
         )}
 
-        <Pressable
-          onPress={() => (editing ? saveEdit() : confirmDelete(item))}
-          hitSlop={8}
-          style={styles.actionHit}
-          accessibilityLabel={editing ? "Save todo" : "Delete todo"}
-        >
-          <Ionicons
-            name={editing ? "checkmark-circle" : "trash-outline"}
-            size={20}
-            color={editing ? colors.serenity500 : p.textSoft}
-          />
-        </Pressable>
+        <View style={styles.actions}>
+          {editing ? (
+            <>
+              <Pressable
+                onPress={cancelEdit}
+                hitSlop={8}
+                style={styles.actionHit}
+                accessibilityLabel="Cancel edit"
+              >
+                <Ionicons name="close" size={20} color={p.textSoft} />
+              </Pressable>
+              <Pressable
+                onPress={saveEdit}
+                hitSlop={8}
+                style={styles.actionHit}
+                accessibilityLabel="Save todo"
+              >
+                <Ionicons
+                  name="checkmark-circle"
+                  size={22}
+                  color={colors.serenity500}
+                />
+              </Pressable>
+            </>
+          ) : (
+            <>
+              <Pressable
+                onPress={() => startEdit(item)}
+                hitSlop={8}
+                style={styles.actionHit}
+                accessibilityLabel="Edit todo"
+              >
+                <Ionicons name="create-outline" size={18} color={p.textSoft} />
+              </Pressable>
+              <Pressable
+                onPress={() => setConfirm({ type: "delete", item })}
+                hitSlop={8}
+                style={styles.actionHit}
+                accessibilityLabel="Delete todo"
+              >
+                <Ionicons name="trash-outline" size={18} color={p.textSoft} />
+              </Pressable>
+            </>
+          )}
+        </View>
       </View>
     );
   }
@@ -278,7 +425,7 @@ export function TodoListScreen() {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: p.bg }]} edges={["top"]}>
         <View style={styles.centered}>
-          <ActivityIndicator color={colors.serenity500} />
+          <SectionLoader section="todos" dark={dark} />
         </View>
       </SafeAreaView>
     );
@@ -289,7 +436,13 @@ export function TodoListScreen() {
       <SafeAreaView style={[styles.safe, { backgroundColor: p.bg }]} edges={["top"]}>
         <View style={styles.centered}>
           <Text style={[styles.errorText, { color: p.text }]}>{error}</Text>
-          <Pressable onPress={load} style={styles.retryBtn}>
+          <Pressable
+            onPress={() => {
+              setLoading(true);
+              load();
+            }}
+            style={styles.retryBtn}
+          >
             <Text style={styles.retryText}>Try again</Text>
           </Pressable>
         </View>
@@ -305,9 +458,12 @@ export function TodoListScreen() {
         keyboardVerticalOffset={8}
       >
         <View style={styles.header}>
-          <Text style={[styles.eyebrow, { color: colors.serenity600 }]}>
-            Tasks
-          </Text>
+          <View style={styles.headerTop}>
+            <Text style={[styles.eyebrow, { color: colors.serenity600 }]}>
+              Tasks
+            </Text>
+            <SyncBadge visible={syncing} accent={colors.serenity500} />
+          </View>
           <Text style={[styles.title, { color: p.text }]}>Todo List</Text>
           <Text style={[styles.subtitle, { color: p.textMuted }]}>
             {progress?.message ?? "Capture what needs doing."}
@@ -430,7 +586,10 @@ export function TodoListScreen() {
           }
           ListFooterComponent={
             progress && progress.completed > 0 ? (
-              <Pressable onPress={onClearCompleted} style={styles.clearBtn}>
+              <Pressable
+                onPress={() => setConfirm({ type: "clear" })}
+                style={styles.clearBtn}
+              >
                 <Text style={[styles.clearText, { color: colors.serenity600 }]}>
                   Clear completed ({progress.completed})
                 </Text>
@@ -444,6 +603,60 @@ export function TodoListScreen() {
             <Text style={styles.toastText}>{toast}</Text>
           </View>
         ) : null}
+
+        <Modal
+          visible={confirm != null}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setConfirm(null)}
+        >
+          <View style={styles.modalBackdrop}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setConfirm(null)}
+            />
+            <View
+              style={[
+                styles.modalCard,
+                { backgroundColor: p.card, borderColor: p.border },
+              ]}
+            >
+              <Text style={[styles.modalTitle, { color: p.text }]}>
+                {confirm?.type === "clear" ? "Clear completed?" : "Delete todo?"}
+              </Text>
+              <Text style={[styles.modalBody, { color: p.textMuted }]}>
+                {confirm?.type === "clear"
+                  ? `Remove ${progress?.completed ?? 0} finished todo${
+                      (progress?.completed ?? 0) === 1 ? "" : "s"
+                    }.`
+                  : confirm?.type === "delete"
+                    ? confirm.item.title
+                    : ""}
+              </Text>
+              <View style={styles.modalActions}>
+                <Pressable
+                  style={[styles.modalBtn, { borderColor: p.border }]}
+                  onPress={() => setConfirm(null)}
+                >
+                  <Text style={[styles.modalBtnText, { color: p.text }]}>
+                    Cancel
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[styles.modalBtn, styles.modalDanger]}
+                  onPress={() => {
+                    if (confirm?.type === "delete") onDelete(confirm.item.id);
+                    else if (confirm?.type === "clear") clearCompleted();
+                  }}
+                >
+                  <Text style={[styles.modalBtnText, { color: colors.white }]}>
+                    {confirm?.type === "clear" ? "Clear" : "Delete"}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </Modal>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -467,12 +680,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingTop: 16,
   },
+  headerTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
   eyebrow: {
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 1.4,
     textTransform: "uppercase",
-    marginBottom: 8,
   },
   title: {
     fontSize: 32,
@@ -579,8 +797,56 @@ const styles = StyleSheet.create({
     paddingVertical: Platform.OS === "ios" ? 8 : 4,
     fontSize: 16,
   },
+  actions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+  },
   actionHit: {
     padding: 4,
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "#00000066",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+  modalCard: {
+    width: "100%",
+    maxWidth: 360,
+    borderRadius: 18,
+    borderWidth: 1,
+    padding: 20,
+    gap: 10,
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+  },
+  modalBody: {
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  modalActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 10,
+    marginTop: 8,
+  },
+  modalBtn: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  modalDanger: {
+    backgroundColor: "#BE123C",
+    borderColor: "#BE123C",
+  },
+  modalBtnText: {
+    fontSize: 14,
+    fontWeight: "700",
   },
   empty: {
     alignItems: "center",

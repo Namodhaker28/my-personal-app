@@ -15,6 +15,7 @@ import { fetchToday } from "../api/morningFlow";
 import { fetchTodos } from "../api/todos";
 import { fetchTodayWorkout } from "../api/workoutPlan";
 import { ProgressBar } from "../components/ProgressBar";
+import { CardSkeleton, SyncBadge } from "../components/SectionLoader";
 import type { RootTabParamList } from "../navigation";
 import { colors, palette, type ThemeMode } from "../theme";
 
@@ -39,6 +40,7 @@ export function HomeScreen({ navigation }: Props) {
     day: "numeric",
   });
 
+  const [loading, setLoading] = useState(true);
   const [morningDone, setMorningDone] = useState<number | null>(null);
   const [morningTotal, setMorningTotal] = useState<number | null>(null);
   const [workoutDone, setWorkoutDone] = useState<number | null>(null);
@@ -52,6 +54,7 @@ export function HomeScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       let active = true;
+      setLoading(true);
 
       (async () => {
         try {
@@ -85,6 +88,8 @@ export function HomeScreen({ navigation }: Props) {
           }
         } catch {
           // Home still works offline — cards just omit live progress.
+        } finally {
+          if (active) setLoading(false);
         }
       })();
 
@@ -105,7 +110,14 @@ export function HomeScreen({ navigation }: Props) {
         contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
       >
-        <Text style={[styles.eyebrow, { color: colors.amber600 }]}>Today</Text>
+        <View style={styles.headerTop}>
+          <Text style={[styles.eyebrow, { color: colors.amber600 }]}>Today</Text>
+          <SyncBadge
+            visible={loading}
+            accent={colors.amber500}
+            label="Refreshing"
+          />
+        </View>
         <Text style={[styles.greeting, { color: p.textMuted }]}>
           {greetingForHour(now.getHours())}
         </Text>
@@ -136,7 +148,9 @@ export function HomeScreen({ navigation }: Props) {
           <Text style={[styles.cardBody, { color: p.textMuted }]}>
             Checklist, timers, and today’s top 3.
           </Text>
-          {morningReady ? (
+          {loading && !morningReady ? (
+            <CardSkeleton accent={colors.amber500} dark={dark} />
+          ) : morningReady ? (
             <View style={styles.progressBlock}>
               <View style={styles.progressMeta}>
                 <Text style={[styles.cardMeta, { color: p.textSoft }]}>
@@ -187,7 +201,9 @@ export function HomeScreen({ navigation }: Props) {
               ? "Recovery day — optional stretch and rest well."
               : "30 min jog + 30 min bands and bodyweight."}
           </Text>
-          {workoutReady ? (
+          {loading && !workoutReady ? (
+            <CardSkeleton accent={colors.sage500} dark={dark} />
+          ) : workoutReady ? (
             <View style={styles.progressBlock}>
               <View style={styles.progressMeta}>
                 <Text style={[styles.cardMeta, { color: p.textSoft }]}>
@@ -239,7 +255,9 @@ export function HomeScreen({ navigation }: Props) {
           <Text style={[styles.cardBody, { color: p.textMuted }]}>
             Capture tasks, check them off, and clear what’s done.
           </Text>
-          {todoReady && (todoTotal ?? 0) > 0 ? (
+          {loading && !todoReady ? (
+            <CardSkeleton accent={colors.serenity500} dark={dark} />
+          ) : todoReady && (todoTotal ?? 0) > 0 ? (
             <View style={styles.progressBlock}>
               <View style={styles.progressMeta}>
                 <Text style={[styles.cardMeta, { color: p.textSoft }]}>
@@ -276,12 +294,17 @@ const styles = StyleSheet.create({
     paddingTop: 16,
     paddingBottom: 32,
   },
+  headerTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 10,
+  },
   eyebrow: {
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 1.4,
     textTransform: "uppercase",
-    marginBottom: 10,
   },
   greeting: {
     fontSize: 15,

@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Modal,
   Pressable,
@@ -20,6 +19,10 @@ import {
   toggleTask,
   updateTheme,
 } from "../api/morningFlow";
+import { SectionLoader, SyncBadge } from "../components/SectionLoader";
+import { useSyncing } from "../hooks/useSyncing";
+import { optimisticUpdate } from "../lib/optimistic";
+import { buildMorningProgress } from "../lib/progress";
 import { colors, palette, type ThemeMode } from "../theme";
 import type { Category, MorningFlowState, RoutineItem } from "../types/morningFlow";
 
@@ -73,6 +76,7 @@ export function MorningFlowScreen() {
   const [timer, setTimer] = useState<TimerState | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const { syncing, beginSync, endSync } = useSyncing();
 
   const p = palette(themeMode);
   const dark = themeMode === "dark";
@@ -143,53 +147,114 @@ export function MorningFlowScreen() {
 
   async function onToggle(id: number) {
     if (!state) return;
-    try {
-      const data = await toggleTask(id);
-      setState(data);
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      if (data.events?.allComplete) {
-        showToast("✨ All 9 morning steps complete!");
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } else if (data.events?.streakUpdated) {
-        showToast(`🔥 Morning streak: ${data.streakCount} day${data.streakCount > 1 ? "s" : ""}!`);
-      }
-    } catch (err) {
-      Alert.alert("Error", err instanceof Error ? err.message : "Toggle failed");
-    }
+    const previous = state;
+    const wasChecked = state.completedIds.includes(id);
+    const nextCompletedIds = wasChecked
+      ? state.completedIds.filter((cid) => cid !== id)
+      : [...state.completedIds, id];
+    const nextProgress = buildMorningProgress(
+      state.routineItems,
+      nextCompletedIds
+    );
+    const next: MorningFlowState = {
+      ...state,
+      completedIds: nextCompletedIds,
+      progress: nextProgress,
+    };
+    const becomingComplete =
+      !wasChecked &&
+      nextProgress.total > 0 &&
+      nextProgress.completed === nextProgress.total;
+
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => toggleTask(id),
+      onSuccess: (data) => {
+        if (data.events?.allComplete || becomingComplete) {
+          showToast("✨ All 9 morning steps complete!");
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } else if (data.events?.streakUpdated) {
+          showToast(
+            `🔥 Morning streak: ${data.streakCount} day${
+              data.streakCount > 1 ? "s" : ""
+            }!`
+          );
+        }
+      },
+      onError: (err) => {
+        Alert.alert(
+          "Error",
+          err instanceof Error ? err.message : "Toggle failed"
+        );
+      },
+    });
+    endSync();
   }
 
   async function onPriorityChange(index: number, value: string) {
     if (!state) return;
-    const next = [...state.priorities] as string[];
-    next[index] = value;
-    setState({ ...state, priorities: next });
-    try {
-      const data = await savePriorities(next);
-      setState(data);
-    } catch {
-      // keep local draft; next edit will retry
-    }
+    const previous = state;
+    const priorities = [...state.priorities] as string[];
+    priorities[index] = value;
+    const next = { ...state, priorities };
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => savePriorities(priorities),
+      onError: () => {
+        // keep typed draft locally; next edit retries
+        setState(next);
+      },
+    });
+    endSync();
   }
 
   async function onReset() {
-    try {
-      const data = await resetToday();
-      setState(data);
-      setTimer(null);
-      setResetVisible(false);
-      showToast("Checklist reset for today.");
-    } catch (err) {
-      Alert.alert("Error", err instanceof Error ? err.message : "Reset failed");
-    }
+    if (!state) return;
+    const previous = state;
+    const next: MorningFlowState = {
+      ...state,
+      completedIds: [],
+      progress: buildMorningProgress(state.routineItems, []),
+    };
+    setTimer(null);
+    setResetVisible(false);
+    showToast("Checklist reset for today.");
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => resetToday(),
+      onError: (err) => {
+        Alert.alert(
+          "Error",
+          err instanceof Error ? err.message : "Reset failed"
+        );
+      },
+    });
+    endSync();
   }
 
   async function onToggleTheme() {
+    const previous = themeMode;
     const next: ThemeMode = themeMode === "dark" ? "light" : "dark";
     setThemeMode(next);
+    if (state) setState({ ...state, theme: next });
+    beginSync();
     try {
       await updateTheme(next);
     } catch {
-      // theme still applied locally
+      setThemeMode(previous);
+      if (state) setState({ ...state, theme: previous });
+    } finally {
+      endSync();
     }
   }
 
@@ -208,10 +273,7 @@ export function MorningFlowScreen() {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: p.bg }]}>
         <View style={styles.center}>
-          <ActivityIndicator color={colors.amber500} />
-          <Text style={[styles.muted, { color: p.textMuted, marginTop: 12 }]}>
-            Loading morning flow…
-          </Text>
+          <SectionLoader section="morning" dark={dark} />
         </View>
       </SafeAreaView>
     );
@@ -242,9 +304,12 @@ export function MorningFlowScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.eyebrow, { color: colors.amber600 }]}>
-              {state.displayDate}
-            </Text>
+            <View style={styles.headerTop}>
+              <Text style={[styles.eyebrow, { color: colors.amber600 }]}>
+                {state.displayDate}
+              </Text>
+              <SyncBadge visible={syncing} accent={colors.amber500} />
+            </View>
             <Text style={[styles.title, { color: p.text }]}>6:00 AM Morning Flow</Text>
             <Text style={[styles.subtitle, { color: p.textMuted }]}>
               Productivity, fitness & peace of mind—one intentional step at a time.
@@ -594,12 +659,18 @@ const styles = StyleSheet.create({
   },
   retryText: { color: colors.white, fontWeight: "700" },
   headerRow: { marginBottom: 12 },
+  headerTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+    gap: 8,
+  },
   eyebrow: {
     fontSize: 11,
     fontWeight: "700",
     letterSpacing: 1,
     textTransform: "uppercase",
-    marginBottom: 4,
   },
   title: { fontSize: 28, fontWeight: "800", letterSpacing: -0.4 },
   subtitle: { marginTop: 6, fontSize: 13, lineHeight: 19 },

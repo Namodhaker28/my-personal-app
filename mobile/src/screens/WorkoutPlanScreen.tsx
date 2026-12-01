@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Modal,
   Pressable,
@@ -20,6 +19,10 @@ import {
   resetTodayWorkout,
   toggleExercise,
 } from "../api/workoutPlan";
+import { SectionLoader, SyncBadge } from "../components/SectionLoader";
+import { useSyncing } from "../hooks/useSyncing";
+import { optimisticUpdate } from "../lib/optimistic";
+import { buildWorkoutProgress } from "../lib/progress";
 import { colors, palette, type ThemeMode } from "../theme";
 import type {
   DayPlan,
@@ -89,6 +92,8 @@ export function WorkoutPlanScreen() {
   const [newReps, setNewReps] = useState("10");
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tempId = useRef(-1);
+  const { syncing, beginSync, endSync } = useSyncing();
 
   const p = palette(themeMode);
   const dark = themeMode === "dark";
@@ -122,43 +127,6 @@ export function WorkoutPlanScreen() {
     };
   }, [load]);
 
-  function optimisticProgress(
-    exercises: WorkoutExercise[],
-    completedIds: number[]
-  ): WorkoutPlanState["progress"] {
-    const total = exercises.length;
-    const completed = completedIds.filter((cid) =>
-      exercises.some((e) => e.id === cid)
-    ).length;
-    const percentage = total ? Math.round((completed / total) * 100) : 0;
-    let message = "Ready to train";
-    if (completed === 0) message = "Ready to train";
-    else if (percentage < 40) message = "Warming up";
-    else if (percentage < 70) message = "In the zone";
-    else if (percentage < 100) message = "Almost done";
-    else message = "Workout crushed";
-
-    const byGroup: Record<string, { name: string; done: number; total: number }> =
-      {};
-    for (const ex of exercises) {
-      if (!byGroup[ex.muscleGroup]) {
-        byGroup[ex.muscleGroup] = {
-          name: ex.muscleGroup,
-          done: 0,
-          total: 0,
-        };
-      }
-      byGroup[ex.muscleGroup].total += 1;
-      if (completedIds.includes(ex.id)) byGroup[ex.muscleGroup].done += 1;
-    }
-    const groups = Object.values(byGroup).map((g) => ({
-      ...g,
-      percentage: g.total ? Math.round((g.done / g.total) * 100) : 0,
-    }));
-
-    return { completed, total, percentage, message, groups };
-  }
-
   async function onToggle(id: number) {
     if (!state) return;
 
@@ -167,83 +135,156 @@ export function WorkoutPlanScreen() {
     const nextCompletedIds = wasChecked
       ? state.completedIds.filter((cid) => cid !== id)
       : [...state.completedIds, id];
-    const nextProgress = optimisticProgress(state.exercises, nextCompletedIds);
-
-    setState({
+    const nextProgress = buildWorkoutProgress(state.exercises, nextCompletedIds);
+    const next: WorkoutPlanState = {
       ...state,
       completedIds: nextCompletedIds,
       progress: nextProgress,
-    });
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    };
+    const becomingComplete =
+      !wasChecked &&
+      nextProgress.total > 0 &&
+      nextProgress.completed === nextProgress.total;
 
-    try {
-      const data = await toggleExercise(id);
-      setState(data);
-      if (data.events?.allComplete) {
-        showToast("Workout complete — nice work!");
-        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      } else if (data.events?.streakUpdated) {
-        showToast(
-          `Training streak: ${data.streakCount} day${data.streakCount > 1 ? "s" : ""}!`
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => toggleExercise(id),
+      onSuccess: (data) => {
+        if (data.events?.allComplete || becomingComplete) {
+          showToast("Workout complete — nice work!");
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        } else if (data.events?.streakUpdated) {
+          showToast(
+            `Training streak: ${data.streakCount} day${
+              data.streakCount > 1 ? "s" : ""
+            }!`
+          );
+        }
+      },
+      onError: (err) => {
+        Alert.alert(
+          "Error",
+          err instanceof Error ? err.message : "Toggle failed"
         );
-      }
-    } catch (err) {
-      setState(previous);
-      Alert.alert("Error", err instanceof Error ? err.message : "Toggle failed");
-    }
+      },
+    });
+    endSync();
   }
 
   async function onReset() {
-    try {
-      const data = await resetTodayWorkout();
-      setState(data);
-      setResetVisible(false);
-      showToast("Today's workout checklist reset.");
-    } catch (err) {
-      Alert.alert("Error", err instanceof Error ? err.message : "Reset failed");
-    }
+    if (!state) return;
+    const previous = state;
+    const next: WorkoutPlanState = {
+      ...state,
+      completedIds: [],
+      progress: buildWorkoutProgress(state.exercises, []),
+    };
+    setResetVisible(false);
+    showToast("Today's workout checklist reset.");
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => resetTodayWorkout(),
+      onError: (err) => {
+        Alert.alert(
+          "Error",
+          err instanceof Error ? err.message : "Reset failed"
+        );
+      },
+    });
+    endSync();
   }
 
   async function onAdd() {
-    if (!newName.trim()) {
+    if (!state) return;
+    const name = newName.trim();
+    if (!name) {
       Alert.alert("Name required", "Enter an exercise name.");
       return;
     }
-    try {
-      const data = await addExercise({
-        name: newName.trim(),
-        sets: newSets.trim() || "3",
-        reps: newReps.trim() || "10",
-      });
-      setState(data);
-      setAddVisible(false);
-      setNewName("");
-      setNewSets("3");
-      setNewReps("10");
-      showToast("Exercise added to today's plan.");
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-    } catch (err) {
-      Alert.alert("Error", err instanceof Error ? err.message : "Add failed");
-    }
+
+    const sets = newSets.trim() || "3";
+    const reps = newReps.trim() || "10";
+    const previous = state;
+    const exercise: WorkoutExercise = {
+      id: tempId.current--,
+      name,
+      sets,
+      reps,
+      muscleGroup: "Core",
+    };
+    const exercises = [...state.exercises, exercise];
+    const next: WorkoutPlanState = {
+      ...state,
+      exercises,
+      isCustomPlan: true,
+      progress: buildWorkoutProgress(exercises, state.completedIds),
+    };
+
+    setAddVisible(false);
+    setNewName("");
+    setNewSets("3");
+    setNewReps("10");
+    showToast("Exercise added to today's plan.");
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => addExercise({ name, sets, reps }),
+      onError: (err) => {
+        setAddVisible(true);
+        setNewName(name);
+        setNewSets(sets);
+        setNewReps(reps);
+        Alert.alert("Error", err instanceof Error ? err.message : "Add failed");
+      },
+    });
+    endSync();
   }
 
   async function onRemove(exercise: WorkoutExercise) {
+    if (!state) return;
     Alert.alert("Remove exercise?", `Remove "${exercise.name}" from today?`, [
       { text: "Cancel", style: "cancel" },
       {
         text: "Remove",
         style: "destructive",
         onPress: async () => {
-          try {
-            const data = await removeExercise(exercise.id);
-            setState(data);
-            showToast("Exercise removed.");
-          } catch (err) {
-            Alert.alert(
-              "Error",
-              err instanceof Error ? err.message : "Remove failed"
-            );
-          }
+          const previous = state;
+          const exercises = state.exercises.filter((e) => e.id !== exercise.id);
+          const completedIds = state.completedIds.filter(
+            (cid) => cid !== exercise.id
+          );
+          const next: WorkoutPlanState = {
+            ...state,
+            exercises,
+            completedIds,
+            isCustomPlan: true,
+            progress: buildWorkoutProgress(exercises, completedIds),
+          };
+          showToast("Exercise removed.");
+          beginSync();
+          await optimisticUpdate({
+            previous,
+            next,
+            setState,
+            request: () => removeExercise(exercise.id),
+            onError: (err) => {
+              Alert.alert(
+                "Error",
+                err instanceof Error ? err.message : "Remove failed"
+              );
+            },
+          });
+          endSync();
         },
       },
     ]);
@@ -253,10 +294,7 @@ export function WorkoutPlanScreen() {
     return (
       <SafeAreaView style={[styles.safe, { backgroundColor: p.bg }]}>
         <View style={styles.center}>
-          <ActivityIndicator color={colors.sage500} />
-          <Text style={[styles.muted, { color: p.textMuted, marginTop: 12 }]}>
-            Loading workout plan…
-          </Text>
+          <SectionLoader section="workout" dark={dark} />
         </View>
       </SafeAreaView>
     );
@@ -311,11 +349,14 @@ export function WorkoutPlanScreen() {
       <ScrollView contentContainerStyle={styles.scroll} showsVerticalScrollIndicator={false}>
         <View style={styles.headerRow}>
           <View style={{ flex: 1 }}>
-            <Text style={[styles.eyebrow, { color: colors.sage600 }]}>
-              {isViewingToday
-                ? state.displayDate
-                : previewPlan?.dayName || state.displayDate}
-            </Text>
+            <View style={styles.headerTop}>
+              <Text style={[styles.eyebrow, { color: colors.sage600 }]}>
+                {isViewingToday
+                  ? state.displayDate
+                  : previewPlan?.dayName || state.displayDate}
+              </Text>
+              <SyncBadge visible={syncing} accent={colors.sage500} />
+            </View>
             <Text style={[styles.title, { color: p.text }]}>
               {listedEmoji ? `${listedEmoji} ` : ""}
               {listedFocus}
@@ -734,12 +775,18 @@ const styles = StyleSheet.create({
   },
   retryText: { color: colors.white, fontWeight: "700" },
   headerRow: { marginBottom: 16 },
+  headerTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 4,
+    gap: 8,
+  },
   eyebrow: {
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 1.1,
     textTransform: "uppercase",
-    marginBottom: 6,
   },
   title: { fontSize: 28, fontWeight: "800", letterSpacing: -0.4 },
   subtitle: { marginTop: 8, fontSize: 15, lineHeight: 22 },

@@ -1,0 +1,120 @@
+import type { Category, MorningFlowState, RoutineItem } from "../types/morningFlow";
+import type { TodoItem, TodoListState, TodoProgress } from "../types/todos";
+import type { WorkoutExercise, WorkoutPlanState } from "../types/workoutPlan";
+
+export function buildTodoProgress(items: TodoItem[]): TodoProgress {
+  const total = items.length;
+  const completed = items.filter((item) => item.completed).length;
+  const active = total - completed;
+  const percentage = total ? Math.round((completed / total) * 100) : 0;
+
+  let message = "Nothing on the list";
+  if (total === 0) message = "Nothing on the list";
+  else if (completed === 0) message = "Let's get started";
+  else if (completed === total) message = "All clear";
+  else if (percentage >= 70) message = "Almost there";
+  else message = "Making progress";
+
+  return { total, completed, active, percentage, message };
+}
+
+export function sortTodoItems(items: TodoItem[]): TodoItem[] {
+  return [...items].sort((a, b) => {
+    if (a.completed !== b.completed) return a.completed ? 1 : -1;
+    const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
+    const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
+    return bTime - aTime;
+  });
+}
+
+export function withTodoItems(
+  state: TodoListState,
+  items: TodoItem[]
+): TodoListState {
+  const sorted = sortTodoItems(items);
+  return {
+    ...state,
+    items: sorted,
+    progress: buildTodoProgress(sorted),
+  };
+}
+
+export function buildWorkoutProgress(
+  exercises: WorkoutExercise[],
+  completedIds: number[]
+): WorkoutPlanState["progress"] {
+  const total = exercises.length;
+  const completed = completedIds.filter((id) =>
+    exercises.some((e) => e.id === id)
+  ).length;
+  const percentage = total ? Math.round((completed / total) * 100) : 0;
+
+  let message = "Ready to train";
+  if (completed === 0) message = "Ready to train";
+  else if (percentage < 40) message = "Warming up";
+  else if (percentage < 70) message = "In the zone";
+  else if (percentage < 100) message = "Almost done";
+  else message = "Workout crushed";
+
+  const byGroup: Record<string, { name: string; done: number; total: number }> =
+    {};
+  for (const ex of exercises) {
+    if (!byGroup[ex.muscleGroup]) {
+      byGroup[ex.muscleGroup] = {
+        name: ex.muscleGroup,
+        done: 0,
+        total: 0,
+      };
+    }
+    byGroup[ex.muscleGroup].total += 1;
+    if (completedIds.includes(ex.id)) byGroup[ex.muscleGroup].done += 1;
+  }
+
+  const groups = Object.values(byGroup).map((g) => ({
+    ...g,
+    percentage: g.total ? Math.round((g.done / g.total) * 100) : 0,
+  }));
+
+  return { completed, total, percentage, message, groups };
+}
+
+const MORNING_CATEGORIES: Category[] = [
+  "Fitness",
+  "Productivity",
+  "Peace of Mind",
+];
+
+export function buildMorningProgress(
+  routineItems: RoutineItem[],
+  completedIds: number[]
+): MorningFlowState["progress"] {
+  const total = routineItems.length;
+  const completed = completedIds.filter((id) =>
+    routineItems.some((item) => item.id === id)
+  ).length;
+  const percentage = total ? Math.round((completed / total) * 100) : 0;
+
+  let message = "Ready to start";
+  if (completed === 0) message = "Ready to start";
+  else if (completed < 4) message = "Building momentum";
+  else if (completed < 7) message = "Strong morning flow";
+  else if (completed < 9) message = "Almost there!";
+  else message = "Morning mastered";
+
+  const categories = MORNING_CATEGORIES.map((name) => {
+    const itemsInCat = routineItems.filter((item) => item.category === name);
+    const doneInCat = itemsInCat.filter((item) =>
+      completedIds.includes(item.id)
+    ).length;
+    return {
+      name,
+      done: doneInCat,
+      total: itemsInCat.length,
+      percentage: itemsInCat.length
+        ? Math.round((doneInCat / itemsInCat.length) * 100)
+        : 0,
+    };
+  });
+
+  return { completed, total, percentage, message, categories };
+}
