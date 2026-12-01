@@ -1,5 +1,5 @@
 import { API_BASE_URL, USER_ID } from "../config";
-import type { TodoListState } from "../types/todos";
+import type { TodoKind, TodoListState } from "../types/todos";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -23,10 +23,10 @@ export function fetchTodos() {
   return request<TodoListState>("/api/todos");
 }
 
-export function addTodo(title: string) {
+export function addTodo(title: string, kind: TodoKind = "daily") {
   return request<TodoListState>("/api/todos", {
     method: "POST",
-    body: JSON.stringify({ title }),
+    body: JSON.stringify({ title, kind }),
   });
 }
 
@@ -36,10 +36,13 @@ export function toggleTodo(id: number) {
   });
 }
 
-export function updateTodo(id: number, title: string) {
+export function updateTodo(
+  id: number,
+  input: { title?: string; kind?: TodoKind }
+) {
   return request<TodoListState>(`/api/todos/${id}`, {
     method: "PATCH",
-    body: JSON.stringify({ title }),
+    body: JSON.stringify(input),
   });
 }
 
@@ -49,8 +52,9 @@ export function deleteTodo(id: number) {
   });
 }
 
-export function clearCompletedTodos() {
+export function clearCompletedTodos(kind?: TodoKind) {
   return request<TodoListState>("/api/todos/clear-completed", {
     method: "POST",
+    body: JSON.stringify(kind ? { kind } : {}),
   });
 }

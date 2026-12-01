@@ -81,12 +81,12 @@ EXPO_PUBLIC_API_HOST=192.168.x.x npm start
 | PATCH | `/api/morning-flow/today/priorities` | Save Top 3 |
 | POST | `/api/morning-flow/today/reset` | Reset today's checklist |
 | PATCH | `/api/morning-flow/theme` | Persist theme preference |
-| GET | `/api/todos` | Load todo list |
-| POST | `/api/todos` | Add a todo |
+| GET | `/api/todos` | Load todo list (`daily` + `task`) |
+| POST | `/api/todos` | Add a todo (`title`, optional `kind`) |
 | PATCH | `/api/todos/:id/toggle` | Check / uncheck |
-| PATCH | `/api/todos/:id` | Rename a todo |
+| PATCH | `/api/todos/:id` | Rename or move kind |
 | DELETE | `/api/todos/:id` | Delete a todo |
-| POST | `/api/todos/clear-completed` | Remove finished todos |
+| POST | `/api/todos/clear-completed` | Remove finished todos (optional `kind`) |
 
 Personal single-user mode uses `USER_ID` / `x-user-id` (default: `personal`).
 # my-personal-app

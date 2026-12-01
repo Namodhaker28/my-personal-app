@@ -26,11 +26,11 @@ import { ProgressBar } from "../components/ProgressBar";
 import { SectionLoader, SyncBadge } from "../components/SectionLoader";
 import { useSyncing } from "../hooks/useSyncing";
 import { optimisticUpdate } from "../lib/optimistic";
-import { withTodoItems } from "../lib/progress";
+import { normalizeTodoKind, withTodoItems } from "../lib/progress";
 import { colors, palette, type ThemeMode } from "../theme";
-import type { TodoItem, TodoListState } from "../types/todos";
+import type { TodoItem, TodoKind, TodoListState } from "../types/todos";
 
-type Filter = "all" | "active" | "done";
+type StatusFilter = "all" | "active" | "done";
 type ConfirmState =
   | { type: "delete"; item: TodoItem }
   | { type: "clear" }
@@ -46,8 +46,9 @@ export function TodoListScreen() {
   const [state, setState] = useState<TodoListState | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState<TodoKind>("daily");
   const [draft, setDraft] = useState("");
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<StatusFilter>("all");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
   const [confirm, setConfirm] = useState<ConfirmState>(null);
@@ -72,9 +73,12 @@ export function TodoListScreen() {
     toastTimer.current = setTimeout(() => setToast(null), 2600);
   }, []);
 
-  const showError = useCallback((message: string) => {
-    showToast(message);
-  }, [showToast]);
+  const showError = useCallback(
+    (message: string) => {
+      showToast(message);
+    },
+    [showToast]
+  );
 
   const load = useCallback(async () => {
     try {
@@ -95,12 +99,41 @@ export function TodoListScreen() {
     };
   }, [load]);
 
+  const kindProgress = useMemo(() => {
+    if (!state) return null;
+    if (state.byKind?.[kind]) return state.byKind[kind];
+    const scoped = state.items.filter(
+      (item) => normalizeTodoKind(item.kind) === kind
+    );
+    const total = scoped.length;
+    const completed = scoped.filter((item) => item.completed).length;
+    return {
+      total,
+      completed,
+      active: total - completed,
+      percentage: total ? Math.round((completed / total) * 100) : 0,
+      message:
+        kind === "daily"
+          ? total
+            ? "Today’s checklist"
+            : "No daily todos yet"
+          : total
+            ? "Longer-running work"
+            : "No open tasks yet",
+    };
+  }, [state, kind]);
+
   const items = useMemo(() => {
-    const all = state?.items ?? [];
+    const all = (state?.items ?? []).filter(
+      (item) => normalizeTodoKind(item.kind) === kind
+    );
     if (filter === "active") return all.filter((item) => !item.completed);
     if (filter === "done") return all.filter((item) => item.completed);
     return all;
-  }, [state?.items, filter]);
+  }, [state?.items, filter, kind]);
+
+  const dailyCount = state?.byKind?.daily?.active ?? 0;
+  const taskCount = state?.byKind?.task?.active ?? 0;
 
   async function onAdd() {
     const title = draft.trim();
@@ -111,6 +144,7 @@ export function TodoListScreen() {
     const optimisticItem: TodoItem = {
       id: tempId.current--,
       title,
+      kind,
       completed: false,
       createdAt: new Date().toISOString(),
       completedAt: null,
@@ -126,7 +160,7 @@ export function TodoListScreen() {
       previous,
       next,
       setState,
-      request: () => addTodo(title),
+      request: () => addTodo(title, kind),
       onError: (err) => {
         setDraft(title);
         showError(err instanceof Error ? err.message : "Add failed");
@@ -150,10 +184,16 @@ export function TodoListScreen() {
       };
     });
     const next = withTodoItems(current, nextItems);
+    const toggled = previous.items.find((i) => i.id === id);
+    const scoped = next.items.filter(
+      (item) =>
+        normalizeTodoKind(item.kind) ===
+        normalizeTodoKind(toggled?.kind ?? kind)
+    );
     const willCompleteAll =
-      next.progress.total > 0 &&
-      next.progress.completed === next.progress.total &&
-      !previous.items.find((i) => i.id === id)?.completed;
+      scoped.length > 0 &&
+      scoped.every((item) => item.completed) &&
+      !(toggled?.completed ?? false);
 
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     beginSync();
@@ -164,7 +204,11 @@ export function TodoListScreen() {
       request: () => toggleTodo(id),
       onSuccess: (data) => {
         if (data.events?.allComplete || willCompleteAll) {
-          showToast("All todos done — nice work!");
+          showToast(
+            kind === "daily"
+              ? "Daily list complete — nice work!"
+              : "All tasks done — nice work!"
+          );
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         }
       },
@@ -201,6 +245,38 @@ export function TodoListScreen() {
       onSuccess: () => showToast("Todo deleted."),
       onError: (err) => {
         showError(err instanceof Error ? err.message : "Delete failed");
+      },
+    });
+    endSync();
+  }
+
+  async function onMoveKind(item: TodoItem) {
+    const current = stateRef.current;
+    if (!current) return;
+    const nextKind: TodoKind =
+      normalizeTodoKind(item.kind) === "daily" ? "task" : "daily";
+
+    const previous = current;
+    const next = withTodoItems(
+      current,
+      current.items.map((row) =>
+        row.id === item.id ? { ...row, kind: nextKind } : row
+      )
+    );
+
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () => updateTodo(item.id, { kind: nextKind }),
+      onSuccess: () =>
+        showToast(
+          nextKind === "daily" ? "Moved to Daily." : "Moved to Tasks."
+        ),
+      onError: (err) => {
+        showError(err instanceof Error ? err.message : "Move failed");
       },
     });
     endSync();
@@ -249,11 +325,11 @@ export function TodoListScreen() {
     setEditDraft("");
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     beginSync();
-    const result = await optimisticUpdate({
+    await optimisticUpdate({
       previous,
       next,
       setState,
-      request: () => updateTodo(id, title),
+      request: () => updateTodo(id, { title }),
       onSuccess: () => showToast("Todo updated."),
       onError: (err) => {
         setEditingId(id);
@@ -264,17 +340,19 @@ export function TodoListScreen() {
     });
     endSync();
     savingRef.current = false;
-    void result;
   }
 
   async function clearCompleted() {
     const current = stateRef.current;
-    if (!current?.progress.completed) return;
+    if (!current || !kindProgress?.completed) return;
 
     const previous = current;
     const next = withTodoItems(
       current,
-      current.items.filter((item) => !item.completed)
+      current.items.filter(
+        (item) =>
+          !(item.completed && normalizeTodoKind(item.kind) === kind)
+      )
     );
     setConfirm(null);
     beginSync();
@@ -282,8 +360,13 @@ export function TodoListScreen() {
       previous,
       next,
       setState,
-      request: () => clearCompletedTodos(),
-      onSuccess: () => showToast("Completed todos cleared."),
+      request: () => clearCompletedTodos(kind),
+      onSuccess: () =>
+        showToast(
+          kind === "daily"
+            ? "Completed daily todos cleared."
+            : "Completed tasks cleared."
+        ),
       onError: (err) => {
         showError(err instanceof Error ? err.message : "Clear failed");
       },
@@ -292,17 +375,19 @@ export function TodoListScreen() {
   }
 
   const track = dark ? colors.stone800 : colors.sand100;
-  const progress = state?.progress;
+  const accent = kind === "daily" ? colors.amber500 : colors.serenity500;
+  const accentText = kind === "daily" ? colors.amber600 : colors.serenity600;
 
   function renderItem({ item }: { item: TodoItem }) {
     const editing = editingId === item.id;
+    const itemKind = normalizeTodoKind(item.kind);
     return (
       <View
         style={[
           styles.row,
           {
             backgroundColor: p.card,
-            borderColor: editing ? colors.serenity500 : p.border,
+            borderColor: editing ? accent : p.border,
             opacity: item.completed && !editing ? 0.72 : 1,
           },
         ]}
@@ -320,13 +405,11 @@ export function TodoListScreen() {
               styles.checkbox,
               {
                 borderColor: item.completed
-                  ? colors.serenity500
+                  ? accent
                   : dark
                     ? colors.stone500
                     : colors.stone300,
-                backgroundColor: item.completed
-                  ? colors.serenity500
-                  : "transparent",
+                backgroundColor: item.completed ? accent : "transparent",
                 opacity: editing ? 0.45 : 1,
               },
             ]}
@@ -389,15 +472,25 @@ export function TodoListScreen() {
                 style={styles.actionHit}
                 accessibilityLabel="Save todo"
               >
-                <Ionicons
-                  name="checkmark-circle"
-                  size={22}
-                  color={colors.serenity500}
-                />
+                <Ionicons name="checkmark-circle" size={22} color={accent} />
               </Pressable>
             </>
           ) : (
             <>
+              <Pressable
+                onPress={() => onMoveKind(item)}
+                hitSlop={8}
+                style={styles.actionHit}
+                accessibilityLabel={
+                  itemKind === "daily" ? "Move to Tasks" : "Move to Daily"
+                }
+              >
+                <Ionicons
+                  name={itemKind === "daily" ? "trail-sign-outline" : "sunny-outline"}
+                  size={18}
+                  color={p.textSoft}
+                />
+              </Pressable>
               <Pressable
                 onPress={() => startEdit(item)}
                 hitSlop={8}
@@ -459,30 +552,90 @@ export function TodoListScreen() {
       >
         <View style={styles.header}>
           <View style={styles.headerTop}>
-            <Text style={[styles.eyebrow, { color: colors.serenity600 }]}>
-              Tasks
+            <Text style={[styles.eyebrow, { color: accentText }]}>
+              {kind === "daily" ? "Today" : "Backlog"}
             </Text>
-            <SyncBadge visible={syncing} accent={colors.serenity500} />
+            <SyncBadge visible={syncing} accent={accent} />
           </View>
           <Text style={[styles.title, { color: p.text }]}>Todo List</Text>
           <Text style={[styles.subtitle, { color: p.textMuted }]}>
-            {progress?.message ?? "Capture what needs doing."}
+            {kind === "daily"
+              ? "Short checklist for today — resets each morning."
+              : "Longer work that stays until you finish it."}
           </Text>
 
-          {progress && progress.total > 0 ? (
+          <View style={styles.kindTabs}>
+            {(
+              [
+                {
+                  key: "daily" as const,
+                  label: "Daily",
+                  count: dailyCount,
+                  icon: "sunny-outline" as const,
+                },
+                {
+                  key: "task" as const,
+                  label: "Tasks",
+                  count: taskCount,
+                  icon: "trail-sign-outline" as const,
+                },
+              ] as const
+            ).map((tab) => {
+              const active = kind === tab.key;
+              const tabAccent =
+                tab.key === "daily" ? colors.amber500 : colors.serenity500;
+              return (
+                <Pressable
+                  key={tab.key}
+                  onPress={() => {
+                    setKind(tab.key);
+                    setFilter("all");
+                    setEditingId(null);
+                  }}
+                  style={[
+                    styles.kindTab,
+                    {
+                      backgroundColor: active
+                        ? tabAccent
+                        : dark
+                          ? colors.stone800
+                          : colors.sand100,
+                    },
+                  ]}
+                >
+                  <Ionicons
+                    name={tab.icon}
+                    size={14}
+                    color={active ? colors.white : p.textMuted}
+                  />
+                  <Text
+                    style={[
+                      styles.kindTabText,
+                      { color: active ? colors.white : p.textMuted },
+                    ]}
+                  >
+                    {tab.label}
+                    {tab.count > 0 ? ` · ${tab.count}` : ""}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {kindProgress && kindProgress.total > 0 ? (
             <View style={styles.progressBlock}>
               <View style={styles.progressMeta}>
                 <Text style={[styles.meta, { color: p.textSoft }]}>
-                  {progress.completed}/{progress.total} done
+                  {kindProgress.completed}/{kindProgress.total} done
                 </Text>
-                <Text style={[styles.meta, { color: colors.serenity600 }]}>
-                  {progress.percentage}%
+                <Text style={[styles.meta, { color: accentText }]}>
+                  {kindProgress.percentage}%
                 </Text>
               </View>
               <ProgressBar
-                value={progress.completed}
-                max={progress.total}
-                color={colors.serenity500}
+                value={kindProgress.completed}
+                max={kindProgress.total}
+                color={accent}
                 trackColor={track}
               />
             </View>
@@ -493,7 +646,9 @@ export function TodoListScreen() {
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder="Add a todo…"
+            placeholder={
+              kind === "daily" ? "Add a daily todo…" : "Add a longer task…"
+            }
             placeholderTextColor={p.textSoft}
             style={[
               styles.input,
@@ -511,6 +666,7 @@ export function TodoListScreen() {
             onPress={onAdd}
             style={({ pressed }) => [
               styles.addBtn,
+              { backgroundColor: accent },
               { opacity: draft.trim() ? (pressed ? 0.85 : 1) : 0.45 },
             ]}
             disabled={!draft.trim()}
@@ -520,14 +676,14 @@ export function TodoListScreen() {
         </View>
 
         <View style={styles.filters}>
-          {(["all", "active", "done"] as Filter[]).map((key) => {
+          {(["all", "active", "done"] as StatusFilter[]).map((key) => {
             const active = filter === key;
             const label =
               key === "all"
-                ? `All${progress ? ` (${progress.total})` : ""}`
+                ? `All${kindProgress ? ` (${kindProgress.total})` : ""}`
                 : key === "active"
-                  ? `Active${progress ? ` (${progress.active})` : ""}`
-                  : `Done${progress ? ` (${progress.completed})` : ""}`;
+                  ? `Active${kindProgress ? ` (${kindProgress.active})` : ""}`
+                  : `Done${kindProgress ? ` (${kindProgress.completed})` : ""}`;
             return (
               <Pressable
                 key={key}
@@ -536,7 +692,7 @@ export function TodoListScreen() {
                   styles.filterChip,
                   {
                     backgroundColor: active
-                      ? colors.serenity500
+                      ? accent
                       : dark
                         ? colors.stone800
                         : colors.sand100,
@@ -566,32 +722,38 @@ export function TodoListScreen() {
           ListEmptyComponent={
             <View style={styles.empty}>
               <Ionicons
-                name="checkbox-outline"
+                name={kind === "daily" ? "sunny-outline" : "trail-sign-outline"}
                 size={36}
                 color={p.textSoft}
               />
               <Text style={[styles.emptyTitle, { color: p.text }]}>
                 {filter === "done"
-                  ? "No completed todos"
+                  ? kind === "daily"
+                    ? "No completed dailies"
+                    : "No completed tasks"
                   : filter === "active"
-                    ? "Nothing active"
-                    : "Your list is empty"}
+                    ? kind === "daily"
+                      ? "No active dailies"
+                      : "No active tasks"
+                    : kind === "daily"
+                      ? "No daily todos yet"
+                      : "No longer tasks yet"}
               </Text>
               <Text style={[styles.emptyBody, { color: p.textMuted }]}>
-                {filter === "all"
-                  ? "Add something above to get started."
-                  : "Switch filters or add a new task."}
+                {kind === "daily"
+                  ? "Add today’s quick checklist above."
+                  : "Park bigger work here so it doesn’t get lost."}
               </Text>
             </View>
           }
           ListFooterComponent={
-            progress && progress.completed > 0 ? (
+            kindProgress && kindProgress.completed > 0 ? (
               <Pressable
                 onPress={() => setConfirm({ type: "clear" })}
                 style={styles.clearBtn}
               >
-                <Text style={[styles.clearText, { color: colors.serenity600 }]}>
-                  Clear completed ({progress.completed})
+                <Text style={[styles.clearText, { color: accentText }]}>
+                  Clear completed ({kindProgress.completed})
                 </Text>
               </Pressable>
             ) : undefined
@@ -626,9 +788,9 @@ export function TodoListScreen() {
               </Text>
               <Text style={[styles.modalBody, { color: p.textMuted }]}>
                 {confirm?.type === "clear"
-                  ? `Remove ${progress?.completed ?? 0} finished todo${
-                      (progress?.completed ?? 0) === 1 ? "" : "s"
-                    }.`
+                  ? `Remove ${kindProgress?.completed ?? 0} finished ${
+                      kind === "daily" ? "daily todo" : "task"
+                    }${(kindProgress?.completed ?? 0) === 1 ? "" : "s"}.`
                   : confirm?.type === "delete"
                     ? confirm.item.title
                     : ""}
@@ -702,6 +864,24 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 21,
   },
+  kindTabs: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 16,
+  },
+  kindTab: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  kindTabText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
   progressBlock: {
     marginTop: 16,
     gap: 8,
@@ -734,7 +914,6 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 14,
-    backgroundColor: colors.serenity500,
     alignItems: "center",
     justifyContent: "center",
   },

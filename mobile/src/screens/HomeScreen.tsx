@@ -50,6 +50,8 @@ export function HomeScreen({ navigation }: Props) {
   const [todoDone, setTodoDone] = useState<number | null>(null);
   const [todoTotal, setTodoTotal] = useState<number | null>(null);
   const [todoActive, setTodoActive] = useState<number | null>(null);
+  const [todoDailyActive, setTodoDailyActive] = useState<number | null>(null);
+  const [todoTaskActive, setTodoTaskActive] = useState<number | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -85,6 +87,8 @@ export function HomeScreen({ navigation }: Props) {
             setTodoTotal(todos.progress?.total ?? todos.items.length);
             setTodoDone(todos.progress?.completed ?? 0);
             setTodoActive(todos.progress?.active ?? 0);
+            setTodoDailyActive(todos.byKind?.daily?.active ?? null);
+            setTodoTaskActive(todos.byKind?.task?.active ?? null);
           }
         } catch {
           // Home still works offline — cards just omit live progress.
@@ -248,12 +252,14 @@ export function HomeScreen({ navigation }: Props) {
             <Text style={[styles.cardEyebrow, { color: colors.serenity600 }]}>
               {todoReady && todoActive != null && todoActive > 0
                 ? `${todoActive} open`
-                : "Tasks"}
+                : "Daily + Tasks"}
             </Text>
           </View>
           <Text style={[styles.cardTitle, { color: p.text }]}>Todo List</Text>
           <Text style={[styles.cardBody, { color: p.textMuted }]}>
-            Capture tasks, check them off, and clear what’s done.
+            {todoReady
+              ? `Daily ${todoDailyActive ?? 0} open · Tasks ${todoTaskActive ?? 0} open`
+              : "Daily checklist plus longer-running tasks."}
           </Text>
           {loading && !todoReady ? (
             <CardSkeleton accent={colors.serenity500} dark={dark} />

@@ -1,5 +1,10 @@
 import type { Category, MorningFlowState, RoutineItem } from "../types/morningFlow";
-import type { TodoItem, TodoListState, TodoProgress } from "../types/todos";
+import type {
+  TodoItem,
+  TodoKind,
+  TodoListState,
+  TodoProgress,
+} from "../types/todos";
 import type { WorkoutExercise, WorkoutPlanState } from "../types/workoutPlan";
 
 export function buildTodoProgress(items: TodoItem[]): TodoProgress {
@@ -16,6 +21,15 @@ export function buildTodoProgress(items: TodoItem[]): TodoProgress {
   else message = "Making progress";
 
   return { total, completed, active, percentage, message };
+}
+
+export function buildTodoByKind(items: TodoItem[]) {
+  const daily = items.filter((item) => item.kind === "daily");
+  const task = items.filter((item) => item.kind === "task");
+  return {
+    daily: buildTodoProgress(daily),
+    task: buildTodoProgress(task),
+  };
 }
 
 export function sortTodoItems(items: TodoItem[]): TodoItem[] {
@@ -36,7 +50,12 @@ export function withTodoItems(
     ...state,
     items: sorted,
     progress: buildTodoProgress(sorted),
+    byKind: buildTodoByKind(sorted),
   };
+}
+
+export function normalizeTodoKind(kind?: TodoKind | string | null): TodoKind {
+  return kind === "task" ? "task" : "daily";
 }
 
 export function buildWorkoutProgress(
