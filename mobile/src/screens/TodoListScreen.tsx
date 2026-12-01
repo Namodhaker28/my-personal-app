@@ -614,6 +614,295 @@ export function TodoListScreen() {
     );
   }
 
+  const listHeader = (
+    <View>
+      <View style={styles.header}>
+        <View style={styles.headerTop}>
+          <Text style={[styles.eyebrow, { color: colors.serenity600 }]}>
+            Tasks
+          </Text>
+          <SyncBadge visible={syncing} accent={colors.serenity500} />
+        </View>
+        <Text style={[styles.title, { color: p.text }]}>Todo List</Text>
+        <Text style={[styles.subtitle, { color: p.textMuted }]}>
+          One list — mark Daily or Task when you add something.
+        </Text>
+
+        <View
+          style={[
+            styles.priorityCard,
+            { backgroundColor: p.card, borderColor: p.border },
+          ]}
+        >
+          <View style={styles.priorityHeader}>
+            <View style={styles.priorityTitleRow}>
+              <View style={styles.priorityBadge}>
+                <Text style={styles.priorityBadgeText}>3</Text>
+              </View>
+              <Text style={[styles.priorityHeading, { color: p.text }]}>
+                Today's Top 3 Priorities
+              </Text>
+            </View>
+            <Text
+              style={[
+                styles.priorityStatus,
+                {
+                  color:
+                    prioritySaveLabel === "Auto-saved"
+                      ? p.textSoft
+                      : prioritySaveLabel.startsWith("Save failed")
+                        ? colors.rose300
+                        : colors.amber600,
+                },
+              ]}
+            >
+              {prioritySaveLabel}
+            </Text>
+          </View>
+          {[0, 1, 2].map((idx) => (
+            <View key={idx} style={styles.priorityRow}>
+              <Text style={[styles.priorityNum, { color: p.textSoft }]}>
+                {idx + 1}.
+              </Text>
+              <TextInput
+                value={priorities[idx] || ""}
+                onChangeText={(v) => onPriorityChange(idx, v)}
+                onBlur={() => {
+                  if (pendingPrioritiesRef.current) void flushPriorities();
+                }}
+                placeholder={
+                  idx === 0
+                    ? "Main deep work goal..."
+                    : idx === 1
+                      ? "Second key outcome..."
+                      : "Personal / health win..."
+                }
+                placeholderTextColor={p.textSoft}
+                style={[
+                  styles.priorityInput,
+                  {
+                    backgroundColor: dark ? colors.sand950 : colors.sand50,
+                    borderColor: p.border,
+                    color: p.text,
+                  },
+                ]}
+              />
+            </View>
+          ))}
+        </View>
+
+        {progress && progress.total > 0 ? (
+          <View style={styles.progressBlock}>
+            <View style={styles.progressMeta}>
+              <Text style={[styles.meta, { color: p.textSoft }]}>
+                {progress.completed}/{progress.total} done
+                {kindFilter !== "all"
+                  ? ` · ${KIND_META[kindFilter].label}`
+                  : ""}
+              </Text>
+              <Text style={[styles.meta, { color: colors.serenity600 }]}>
+                {progress.percentage}%
+              </Text>
+            </View>
+            <ProgressBar
+              value={progress.completed}
+              max={progress.total}
+              color={
+                kindFilter === "daily"
+                  ? colors.amber500
+                  : kindFilter === "task"
+                    ? colors.serenity500
+                    : colors.serenity500
+              }
+              trackColor={track}
+            />
+          </View>
+        ) : null}
+      </View>
+
+      <View style={styles.composerBlock}>
+        <View style={styles.createKindRow}>
+          {(["daily", "task"] as TodoKind[]).map((key) => {
+            const meta = KIND_META[key];
+            const active = createKind === key;
+            return (
+              <Pressable
+                key={key}
+                onPress={() => setCreateKind(key)}
+                style={[
+                  styles.createKindChip,
+                  {
+                    backgroundColor: active
+                      ? meta.accent
+                      : dark
+                        ? colors.stone800
+                        : colors.sand100,
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={meta.icon}
+                  size={14}
+                  color={active ? colors.white : meta.accent}
+                />
+                <Text
+                  style={[
+                    styles.createKindText,
+                    { color: active ? colors.white : p.textMuted },
+                  ]}
+                >
+                  {meta.label}
+                </Text>
+                <Text
+                  style={[
+                    styles.createKindHint,
+                    {
+                      color: active ? "rgba(255,255,255,0.8)" : p.textSoft,
+                    },
+                  ]}
+                >
+                  {meta.short}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.composer}>
+          <TextInput
+            value={draft}
+            onChangeText={setDraft}
+            placeholder={
+              createKind === "daily"
+                ? "Add a daily todo…"
+                : "Add a longer task…"
+            }
+            placeholderTextColor={p.textSoft}
+            style={[
+              styles.input,
+              {
+                backgroundColor: p.card,
+                borderColor: p.border,
+                color: p.text,
+              },
+            ]}
+            returnKeyType="done"
+            onSubmitEditing={onAdd}
+            blurOnSubmit={false}
+          />
+          <Pressable
+            onPress={onAdd}
+            style={({ pressed }) => [
+              styles.addBtn,
+              { backgroundColor: createMeta.accent },
+              { opacity: draft.trim() ? (pressed ? 0.85 : 1) : 0.45 },
+            ]}
+            disabled={!draft.trim()}
+          >
+            <Ionicons name="add" size={24} color={colors.white} />
+          </Pressable>
+        </View>
+      </View>
+
+      <View style={styles.filters}>
+        {(
+          [
+            { key: "all" as const, label: "All", count: state?.progress.active },
+            {
+              key: "daily" as const,
+              label: "Daily",
+              count: dailyActive,
+              icon: KIND_META.daily.icon,
+            },
+            {
+              key: "task" as const,
+              label: "Task",
+              count: taskActive,
+              icon: KIND_META.task.icon,
+            },
+          ] as const
+        ).map((chip) => {
+          const active = kindFilter === chip.key;
+          const accent =
+            chip.key === "daily"
+              ? colors.amber500
+              : chip.key === "task"
+                ? colors.serenity500
+                : colors.serenity500;
+          return (
+            <Pressable
+              key={chip.key}
+              onPress={() => setKindFilter(chip.key)}
+              style={[
+                styles.filterChip,
+                {
+                  backgroundColor: active
+                    ? accent
+                    : dark
+                      ? colors.stone800
+                      : colors.sand100,
+                },
+              ]}
+            >
+              {"icon" in chip && chip.icon ? (
+                <Ionicons
+                  name={chip.icon}
+                  size={12}
+                  color={active ? colors.white : accent}
+                />
+              ) : null}
+              <Text
+                style={[
+                  styles.filterText,
+                  { color: active ? colors.white : p.textMuted },
+                ]}
+              >
+                {chip.label}
+                {typeof chip.count === "number" && chip.count > 0
+                  ? ` ${chip.count}`
+                  : ""}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <View style={styles.statusFilters}>
+        {(["all", "active", "done"] as StatusFilter[]).map((key) => {
+          const active = statusFilter === key;
+          const label =
+            key === "all" ? "Any status" : key === "active" ? "Open" : "Done";
+          return (
+            <Pressable
+              key={key}
+              onPress={() => setStatusFilter(key)}
+              style={[
+                styles.statusChip,
+                {
+                  borderColor: active ? colors.serenity500 : p.border,
+                  backgroundColor: active
+                    ? dark
+                      ? "#0c4a6e55"
+                      : colors.serenity50
+                    : "transparent",
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.statusText,
+                  { color: active ? colors.serenity600 : p.textSoft },
+                ]}
+              >
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: p.bg }]} edges={["top"]}>
       <KeyboardAvoidingView
@@ -621,300 +910,15 @@ export function TodoListScreen() {
         behavior={Platform.OS === "ios" ? "padding" : undefined}
         keyboardVerticalOffset={8}
       >
-        <View style={styles.header}>
-          <View style={styles.headerTop}>
-            <Text style={[styles.eyebrow, { color: colors.serenity600 }]}>
-              Tasks
-            </Text>
-            <SyncBadge visible={syncing} accent={colors.serenity500} />
-          </View>
-          <Text style={[styles.title, { color: p.text }]}>Todo List</Text>
-          <Text style={[styles.subtitle, { color: p.textMuted }]}>
-            One list — mark Daily or Task when you add something.
-          </Text>
-
-          <View
-            style={[
-              styles.priorityCard,
-              { backgroundColor: p.card, borderColor: p.border },
-            ]}
-          >
-            <View style={styles.priorityHeader}>
-              <View style={styles.priorityTitleRow}>
-                <View style={styles.priorityBadge}>
-                  <Text style={styles.priorityBadgeText}>3</Text>
-                </View>
-                <Text style={[styles.priorityHeading, { color: p.text }]}>
-                  Today's Top 3 Priorities
-                </Text>
-              </View>
-              <Text
-                style={[
-                  styles.priorityStatus,
-                  {
-                    color:
-                      prioritySaveLabel === "Auto-saved"
-                        ? p.textSoft
-                        : prioritySaveLabel.startsWith("Save failed")
-                          ? colors.rose300
-                          : colors.amber600,
-                  },
-                ]}
-              >
-                {prioritySaveLabel}
-              </Text>
-            </View>
-            {[0, 1, 2].map((idx) => (
-              <View key={idx} style={styles.priorityRow}>
-                <Text style={[styles.priorityNum, { color: p.textSoft }]}>
-                  {idx + 1}.
-                </Text>
-                <TextInput
-                  value={priorities[idx] || ""}
-                  onChangeText={(v) => onPriorityChange(idx, v)}
-                  onBlur={() => {
-                    if (pendingPrioritiesRef.current) void flushPriorities();
-                  }}
-                  placeholder={
-                    idx === 0
-                      ? "Main deep work goal..."
-                      : idx === 1
-                        ? "Second key outcome..."
-                        : "Personal / health win..."
-                  }
-                  placeholderTextColor={p.textSoft}
-                  style={[
-                    styles.priorityInput,
-                    {
-                      backgroundColor: dark ? colors.sand950 : colors.sand50,
-                      borderColor: p.border,
-                      color: p.text,
-                    },
-                  ]}
-                />
-              </View>
-            ))}
-          </View>
-
-          {progress && progress.total > 0 ? (
-            <View style={styles.progressBlock}>
-              <View style={styles.progressMeta}>
-                <Text style={[styles.meta, { color: p.textSoft }]}>
-                  {progress.completed}/{progress.total} done
-                  {kindFilter !== "all"
-                    ? ` · ${KIND_META[kindFilter].label}`
-                    : ""}
-                </Text>
-                <Text style={[styles.meta, { color: colors.serenity600 }]}>
-                  {progress.percentage}%
-                </Text>
-              </View>
-              <ProgressBar
-                value={progress.completed}
-                max={progress.total}
-                color={
-                  kindFilter === "daily"
-                    ? colors.amber500
-                    : kindFilter === "task"
-                      ? colors.serenity500
-                      : colors.serenity500
-                }
-                trackColor={track}
-              />
-            </View>
-          ) : null}
-        </View>
-
-        <View style={styles.composerBlock}>
-          <View style={styles.createKindRow}>
-            {(["daily", "task"] as TodoKind[]).map((key) => {
-              const meta = KIND_META[key];
-              const active = createKind === key;
-              return (
-                <Pressable
-                  key={key}
-                  onPress={() => setCreateKind(key)}
-                  style={[
-                    styles.createKindChip,
-                    {
-                      backgroundColor: active
-                        ? meta.accent
-                        : dark
-                          ? colors.stone800
-                          : colors.sand100,
-                    },
-                  ]}
-                >
-                  <Ionicons
-                    name={meta.icon}
-                    size={14}
-                    color={active ? colors.white : meta.accent}
-                  />
-                  <Text
-                    style={[
-                      styles.createKindText,
-                      { color: active ? colors.white : p.textMuted },
-                    ]}
-                  >
-                    {meta.label}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.createKindHint,
-                      {
-                        color: active
-                          ? "rgba(255,255,255,0.8)"
-                          : p.textSoft,
-                      },
-                    ]}
-                  >
-                    {meta.short}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-
-          <View style={styles.composer}>
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              placeholder={
-                createKind === "daily"
-                  ? "Add a daily todo…"
-                  : "Add a longer task…"
-              }
-              placeholderTextColor={p.textSoft}
-              style={[
-                styles.input,
-                {
-                  backgroundColor: p.card,
-                  borderColor: p.border,
-                  color: p.text,
-                },
-              ]}
-              returnKeyType="done"
-              onSubmitEditing={onAdd}
-              blurOnSubmit={false}
-            />
-            <Pressable
-              onPress={onAdd}
-              style={({ pressed }) => [
-                styles.addBtn,
-                { backgroundColor: createMeta.accent },
-                { opacity: draft.trim() ? (pressed ? 0.85 : 1) : 0.45 },
-              ]}
-              disabled={!draft.trim()}
-            >
-              <Ionicons name="add" size={24} color={colors.white} />
-            </Pressable>
-          </View>
-        </View>
-
-        <View style={styles.filters}>
-          {(
-            [
-              { key: "all" as const, label: "All", count: state?.progress.active },
-              {
-                key: "daily" as const,
-                label: "Daily",
-                count: dailyActive,
-                icon: KIND_META.daily.icon,
-              },
-              {
-                key: "task" as const,
-                label: "Task",
-                count: taskActive,
-                icon: KIND_META.task.icon,
-              },
-            ] as const
-          ).map((chip) => {
-            const active = kindFilter === chip.key;
-            const accent =
-              chip.key === "daily"
-                ? colors.amber500
-                : chip.key === "task"
-                  ? colors.serenity500
-                  : colors.serenity500;
-            return (
-              <Pressable
-                key={chip.key}
-                onPress={() => setKindFilter(chip.key)}
-                style={[
-                  styles.filterChip,
-                  {
-                    backgroundColor: active
-                      ? accent
-                      : dark
-                        ? colors.stone800
-                        : colors.sand100,
-                  },
-                ]}
-              >
-                {"icon" in chip && chip.icon ? (
-                  <Ionicons
-                    name={chip.icon}
-                    size={12}
-                    color={active ? colors.white : accent}
-                  />
-                ) : null}
-                <Text
-                  style={[
-                    styles.filterText,
-                    { color: active ? colors.white : p.textMuted },
-                  ]}
-                >
-                  {chip.label}
-                  {typeof chip.count === "number" && chip.count > 0
-                    ? ` ${chip.count}`
-                    : ""}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
-        <View style={styles.statusFilters}>
-          {(["all", "active", "done"] as StatusFilter[]).map((key) => {
-            const active = statusFilter === key;
-            const label =
-              key === "all" ? "Any status" : key === "active" ? "Open" : "Done";
-            return (
-              <Pressable
-                key={key}
-                onPress={() => setStatusFilter(key)}
-                style={[
-                  styles.statusChip,
-                  {
-                    borderColor: active ? colors.serenity500 : p.border,
-                    backgroundColor: active
-                      ? dark
-                        ? "#0c4a6e55"
-                        : colors.serenity50
-                      : "transparent",
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.statusText,
-                    { color: active ? colors.serenity600 : p.textSoft },
-                  ]}
-                >
-                  {label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
         <FlatList
           data={items}
           keyExtractor={(item) => String(item.id)}
           renderItem={renderItem}
+          ListHeaderComponent={listHeader}
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
+          nestedScrollEnabled
           ListEmptyComponent={
             <View style={styles.empty}>
               <Ionicons name="checkbox-outline" size={36} color={p.textSoft} />
@@ -1118,7 +1122,7 @@ const styles = StyleSheet.create({
   },
   composerBlock: {
     paddingHorizontal: 24,
-    marginTop: 18,
+    marginTop: 4,
     gap: 10,
   },
   createKindRow: {
@@ -1198,8 +1202,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   listContent: {
-    paddingHorizontal: 24,
-    paddingTop: 10,
     paddingBottom: 40,
     flexGrow: 1,
   },
@@ -1210,6 +1212,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     paddingVertical: 12,
     paddingHorizontal: 12,
+    marginHorizontal: 24,
     marginBottom: 10,
     gap: 10,
   },
@@ -1300,6 +1303,7 @@ const styles = StyleSheet.create({
   empty: {
     alignItems: "center",
     paddingTop: 48,
+    paddingHorizontal: 24,
     gap: 8,
   },
   emptyTitle: {
