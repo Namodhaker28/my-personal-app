@@ -4,13 +4,6 @@ const TodoList = require("../models/TodoList");
 const router = express.Router();
 const VALID_KINDS = new Set(["daily", "task"]);
 
-function getTodayDateKey(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 function normalizeKind(raw, fallback = "daily") {
   if (typeof raw !== "string") return fallback;
   const kind = raw.trim().toLowerCase();
@@ -24,7 +17,6 @@ async function getOrCreateDoc(userId) {
       userId,
       nextId: 1,
       items: [],
-      dailyResetDateKey: getTodayDateKey(),
     });
   }
   return doc;
@@ -80,7 +72,6 @@ function serialize(doc) {
       daily: buildProgress(daily),
       task: buildProgress(tasks),
     },
-    dailyResetDateKey: doc.dailyResetDateKey || null,
   };
 }
 
@@ -133,45 +124,9 @@ async function repairItems(doc) {
   );
 }
 
-/** Uncheck daily items at the start of a new local day. */
-async function resetDailyIfNeeded(doc) {
-  if (!doc) return doc;
-  const todayKey = getTodayDateKey();
-  if (doc.dailyResetDateKey === todayKey) return doc;
-
-  const items = (doc.items || []).map((item) => {
-    const kind = normalizeKind(item.kind, "task");
-    if (kind !== "daily") {
-      return {
-        id: item.id,
-        title: item.title,
-        kind,
-        completed: Boolean(item.completed),
-        createdAt: item.createdAt || new Date(),
-        completedAt: item.completedAt || null,
-      };
-    }
-    return {
-      id: item.id,
-      title: item.title,
-      kind: "daily",
-      completed: false,
-      createdAt: item.createdAt || new Date(),
-      completedAt: null,
-    };
-  });
-
-  return TodoList.findOneAndUpdate(
-    { _id: doc._id },
-    { $set: { items, dailyResetDateKey: todayKey } },
-    { new: true }
-  );
-}
-
 async function loadReadyDoc(userId) {
   let doc = await getOrCreateDoc(userId);
   doc = (await repairItems(doc)) || doc;
-  doc = (await resetDailyIfNeeded(doc)) || doc;
   return doc;
 }
 
