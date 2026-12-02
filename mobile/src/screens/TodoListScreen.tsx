@@ -71,7 +71,7 @@ export function TodoListScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [createKind, setCreateKind] = useState<TodoKind>("daily");
-  const [kindFilter, setKindFilter] = useState<KindFilter>("all");
+  const [kindFilter, setKindFilter] = useState<KindFilter>("daily");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
   const [draft, setDraft] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
