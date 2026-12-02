@@ -72,7 +72,7 @@ export function TodoListScreen() {
   const [error, setError] = useState<string | null>(null);
   const [createKind, setCreateKind] = useState<TodoKind>("daily");
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
   const [draft, setDraft] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
@@ -233,7 +233,7 @@ export function TodoListScreen() {
     const next = withTodoItems(current, [optimisticItem, ...current.items]);
 
     setDraft("");
-    setStatusFilter("all");
+    setStatusFilter("active");
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     beginSync();
 
