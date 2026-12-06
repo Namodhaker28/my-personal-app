@@ -1,7 +1,7 @@
 /**
- * Complete 6-day workout plan (exactly as specified):
- * 30 min jogging + 30 min home workout (bands / bodyweight)
- * Days use JS getDay() keys (0 = Sunday).
+ * Complete 6-day workout plan:
+ * Running (3 km most days, 5 km Saturday) + home workout (bands / bodyweight)
+ * Legs are Saturday-only. Days use JS getDay() keys (0 = Sunday).
  */
 const MUSCLE_GROUPS = [
   "Cardio",
@@ -18,18 +18,17 @@ const MUSCLE_GROUPS = [
   "Mobility",
 ];
 
-/** Daily jogging as a single 30-minute cardio block */
-const JOG_EXERCISES = [
-  {
-    name: "30 min cardio jogging",
+function jogExercise(km = 3) {
+  return {
+    name: `Running ${km} km`,
     sets: "1",
-    reps: "30 min",
+    reps: `${km} km`,
     muscleGroup: "Cardio",
-  },
-];
+  };
+}
 
-function withJog(exercises) {
-  const all = [...JOG_EXERCISES, ...exercises];
+function withJog(exercises, km = 3) {
+  const all = [jogExercise(km), ...exercises];
   return all.map((ex, index) => ({ ...ex, id: index + 1 }));
 }
 
@@ -38,12 +37,12 @@ const WEEKLY_PLAN = {
     dayName: "Sunday",
     focus: "Rest & Recovery",
     isRestDay: true,
-    durationNote: "Recovery day — no compulsory jogging",
+    durationNote: "Recovery day — no compulsory running",
     emoji: "🧘",
     exercises: [
       {
         id: 1,
-        name: "No compulsory jogging — complete rest",
+        name: "No compulsory running — complete rest",
         sets: "1",
         reps: "All day",
         muscleGroup: "Mobility",
@@ -73,17 +72,16 @@ const WEEKLY_PLAN = {
   },
   1: {
     dayName: "Monday",
-    focus: "Full Body",
+    focus: "Upper + Core",
     isRestDay: false,
-    durationNote: "30 min jogging + 30 min workout",
+    durationNote: "3 km run + 30 min workout",
     emoji: "🔥",
     exercises: withJog([
-      { name: "Bodyweight squats", sets: "3", reps: "15", muscleGroup: "Legs" },
       { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
       { name: "Resistance band rows", sets: "3", reps: "12", muscleGroup: "Back" },
-      { name: "Glute bridges", sets: "3", reps: "15", muscleGroup: "Legs" },
       { name: "Shoulder press", sets: "2", reps: "12", muscleGroup: "Shoulders" },
       { name: "Bicep curls", sets: "3", reps: "12", muscleGroup: "Arms" },
+      { name: "Triceps extensions", sets: "2", reps: "12", muscleGroup: "Arms" },
       { name: "Plank", sets: "2", reps: "30 sec", muscleGroup: "Core" },
     ]),
   },
@@ -91,7 +89,7 @@ const WEEKLY_PLAN = {
     dayName: "Tuesday",
     focus: "Chest + Triceps",
     isRestDay: false,
-    durationNote: "30 min jogging + 30 min workout",
+    durationNote: "3 km run + 30 min workout",
     emoji: "💪",
     exercises: withJog([
       { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
@@ -121,7 +119,7 @@ const WEEKLY_PLAN = {
     dayName: "Wednesday",
     focus: "Back + Biceps",
     isRestDay: false,
-    durationNote: "30 min jogging + 30 min workout",
+    durationNote: "3 km run + 30 min workout",
     emoji: "🏋️",
     exercises: withJog([
       { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
@@ -146,7 +144,7 @@ const WEEKLY_PLAN = {
     dayName: "Thursday",
     focus: "Abs + Core",
     isRestDay: false,
-    durationNote: "30 min jogging + 30 min workout",
+    durationNote: "3 km run + 30 min workout",
     emoji: "🎯",
     exercises: withJog([
       { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
@@ -162,7 +160,7 @@ const WEEKLY_PLAN = {
     dayName: "Friday",
     focus: "Shoulders + Arms",
     isRestDay: false,
-    durationNote: "30 min jogging + 30 min workout",
+    durationNote: "3 km run + 30 min workout",
     emoji: "💪",
     exercises: withJog([
       { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
@@ -180,30 +178,40 @@ const WEEKLY_PLAN = {
   },
   6: {
     dayName: "Saturday",
-    focus: "Full Body",
+    focus: "Legs",
     isRestDay: false,
-    durationNote: "30 min jogging + 30 min workout",
-    emoji: "🔥",
-    exercises: withJog([
-      { name: "Squats", sets: "3", reps: "15", muscleGroup: "Legs" },
-      {
-        name: "Reverse lunges",
-        sets: "2",
-        reps: "10 each leg",
-        muscleGroup: "Legs",
-      },
-      { name: "Push-ups", sets: "3", reps: "10", muscleGroup: "Chest" },
-      { name: "Resistance band rows", sets: "3", reps: "12", muscleGroup: "Back" },
-      { name: "Shoulder press", sets: "2", reps: "12", muscleGroup: "Shoulders" },
-      { name: "Bicep curls", sets: "3", reps: "12", muscleGroup: "Arms" },
-      { name: "Plank", sets: "2", reps: "30 sec", muscleGroup: "Core" },
-    ]),
+    durationNote: "5 km run + 30 min leg workout",
+    emoji: "🦵",
+    exercises: withJog(
+      [
+        { name: "Squats", sets: "3", reps: "15", muscleGroup: "Legs" },
+        {
+          name: "Reverse lunges",
+          sets: "3",
+          reps: "10 each leg",
+          muscleGroup: "Legs",
+        },
+        { name: "Glute bridges", sets: "3", reps: "15", muscleGroup: "Legs" },
+        {
+          name: "Bulgarian split squats",
+          sets: "2",
+          reps: "8 each leg",
+          muscleGroup: "Legs",
+        },
+        { name: "Calf raises", sets: "3", reps: "15", muscleGroup: "Legs" },
+        { name: "Wall sit", sets: "2", reps: "30 sec", muscleGroup: "Legs" },
+        { name: "Plank", sets: "2", reps: "30 sec", muscleGroup: "Core" },
+      ],
+      5
+    ),
   },
 };
 
 const WORKOUT_RULES = [
   "Warm up for 3–5 minutes before resistance exercises.",
-  "Push-ups and bicep curls are daily — build arm size and strength consistently.",
+  "Run 3 km on Mon–Fri; Saturday is 5 km + leg day.",
+  "Legs are Saturday-only — keep other days upper, pull, push, or core.",
+  "Push-ups and bicep curls are daily on non-leg days — build arm size consistently.",
   "Rest 30–60 seconds between sets.",
   "Start with lighter resistance and increase gradually.",
   "Maintain correct form rather than rushing repetitions.",
@@ -212,7 +220,8 @@ const WORKOUT_RULES = [
 ];
 
 const JOG_PROTOCOL = [
-  { duration: "30 min", activity: "Cardio jogging" },
+  { duration: "Mon–Fri", activity: "Running 3 km" },
+  { duration: "Saturday", activity: "Running 5 km" },
 ];
 
 function getPlanForDay(dayIndex = new Date().getDay()) {

@@ -56,14 +56,25 @@ const LEGACY_JOG_NAMES = new Set([
   "Brisk walking warm-up",
   "Comfortable jogging",
   "Slow walking cool-down",
+  "30 min cardio jogging",
 ]);
 
-function collapseLegacyJogExercises(exercises) {
+function jogForDay(dayIndex) {
+  const km = dayIndex === 6 ? 5 : 3;
+  return {
+    name: `Running ${km} km`,
+    sets: "1",
+    reps: `${km} km`,
+    muscleGroup: "Cardio",
+  };
+}
+
+function collapseLegacyJogExercises(exercises, dayIndex = new Date().getDay()) {
   const hasLegacy = exercises.some((e) => LEGACY_JOG_NAMES.has(e.name));
   if (!hasLegacy) return exercises;
 
   const rest = exercises.filter((e) => !LEGACY_JOG_NAMES.has(e.name));
-  if (rest.some((e) => e.name === "30 min cardio jogging")) {
+  if (rest.some((e) => /^Running \d+ km$/.test(e.name))) {
     return rest;
   }
 
@@ -71,16 +82,14 @@ function collapseLegacyJogExercises(exercises) {
   return [
     {
       id: firstJog?.id ?? 1,
-      name: "30 min cardio jogging",
-      sets: "1",
-      reps: "30 min",
-      muscleGroup: "Cardio",
+      ...jogForDay(dayIndex),
     },
     ...rest,
   ];
 }
 
 function resolveExercises(day, date = new Date()) {
+  const dayIndex = date.getDay();
   if (Array.isArray(day.customExercises) && day.customExercises.length > 0) {
     return collapseLegacyJogExercises(
       day.customExercises.map((e) => ({
@@ -89,10 +98,14 @@ function resolveExercises(day, date = new Date()) {
         sets: e.sets,
         reps: e.reps,
         muscleGroup: e.muscleGroup,
-      }))
+      })),
+      dayIndex
     );
   }
-  return collapseLegacyJogExercises(getPlanForDay(date.getDay()).exercises);
+  return collapseLegacyJogExercises(
+    getPlanForDay(dayIndex).exercises,
+    dayIndex
+  );
 }
 
 function buildProgress(exercises, completedIds) {

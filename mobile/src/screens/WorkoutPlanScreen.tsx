@@ -365,7 +365,7 @@ export function WorkoutPlanScreen() {
               {listedDuration ||
                 (listedRest
                   ? "Complete rest — recover well."
-                  : "30 min jogging + 30 min workout")}
+                  : "3 km run (5 km Sat) + workout")}
             </Text>
             {state.planSummary ? (
               <Text style={[styles.planSummary, { color: p.textSoft }]}>
