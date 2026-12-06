@@ -16,12 +16,12 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import type { ComponentProps } from "react";
 import * as Haptics from "expo-haptics";
-import { fetchToday, savePriorities } from "../api/morningFlow";
 import {
   addTodo,
   clearCompletedTodos,
   deleteTodo,
   fetchTodos,
+  reorderTodos,
   toggleTodo,
   updateTodo,
 } from "../api/todos";
@@ -30,12 +30,20 @@ import { SectionLoader, SyncBadge } from "../components/SectionLoader";
 import { useSyncing } from "../hooks/useSyncing";
 import { optimisticUpdate } from "../lib/optimistic";
 import {
+  TODO_KIND_ORDER,
+  TODO_PRIORITY_ORDER,
   nextTodoKind,
   normalizeTodoKind,
+  normalizeTodoPriority,
   withTodoItems,
 } from "../lib/progress";
 import { colors, palette, type ThemeMode } from "../theme";
-import type { TodoItem, TodoKind, TodoListState } from "../types/todos";
+import type {
+  TodoItem,
+  TodoKind,
+  TodoListState,
+  TodoPriority,
+} from "../types/todos";
 
 type KindFilter = "all" | TodoKind;
 type StatusFilter = "all" | "active" | "done";
@@ -72,6 +80,13 @@ const KIND_META: Record<
   },
 };
 
+const PRIORITY_META: Record<TodoPriority, { label: string; color: string }> = {
+  none: { label: "None", color: colors.stone400 },
+  low: { label: "Low", color: colors.serenity500 },
+  medium: { label: "Medium", color: colors.amber500 },
+  high: { label: "High", color: "#BE123C" },
+};
+
 function kindAccent(kind: KindFilter) {
   if (kind === "daily") return colors.amber500;
   if (kind === "task") return colors.serenity500;
@@ -95,17 +110,15 @@ export function TodoListScreen() {
   const [draft, setDraft] = useState("");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const [editKind, setEditKind] = useState<TodoKind>("daily");
+  const [editPriority, setEditPriority] = useState<TodoPriority>("none");
   const [confirm, setConfirm] = useState<ConfirmState>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [priorities, setPriorities] = useState<string[]>(["", "", ""]);
-  const [prioritySaveLabel, setPrioritySaveLabel] = useState("Auto-saved");
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tempId = useRef(-1);
   const stateRef = useRef<TodoListState | null>(null);
   const savingRef = useRef(false);
   const editDraftRef = useRef("");
-  const priorityDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingPrioritiesRef = useRef<string[] | null>(null);
 
   useEffect(() => {
     stateRef.current = state;
@@ -128,50 +141,10 @@ export function TodoListScreen() {
     [showToast]
   );
 
-  const flushPriorities = useCallback(async () => {
-    const next = pendingPrioritiesRef.current;
-    if (!next) return;
-    pendingPrioritiesRef.current = null;
-    if (priorityDebounceRef.current) {
-      clearTimeout(priorityDebounceRef.current);
-      priorityDebounceRef.current = null;
-    }
-
-    setPrioritySaveLabel("Saving…");
-    beginSync();
-    try {
-      const data = await savePriorities(next);
-      if (pendingPrioritiesRef.current) {
-        // Newer draft typed while request was in flight — keep it.
-        setPriorities([...pendingPrioritiesRef.current]);
-      } else {
-        setPriorities([...(data.priorities || ["", "", ""])].slice(0, 3));
-        setPrioritySaveLabel("Auto-saved");
-      }
-    } catch {
-      setPrioritySaveLabel("Save failed — retrying");
-      pendingPrioritiesRef.current = next;
-      if (priorityDebounceRef.current) clearTimeout(priorityDebounceRef.current);
-      priorityDebounceRef.current = setTimeout(() => {
-        void flushPriorities();
-      }, 5000);
-    } finally {
-      endSync();
-    }
-  }, [beginSync, endSync]);
-
   const load = useCallback(async () => {
     try {
       setError(null);
-      const [todos, morning] = await Promise.all([
-        fetchTodos(),
-        fetchToday().catch(() => null),
-      ]);
-      setState(todos);
-      if (morning?.priorities) {
-        setPriorities([...(morning.priorities || ["", "", ""])].slice(0, 3));
-        setPrioritySaveLabel("Auto-saved");
-      }
+      setState(await fetchTodos());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load");
     } finally {
@@ -183,27 +156,8 @@ export function TodoListScreen() {
     load();
     return () => {
       if (toastTimer.current) clearTimeout(toastTimer.current);
-      if (priorityDebounceRef.current) clearTimeout(priorityDebounceRef.current);
-      const pending = pendingPrioritiesRef.current;
-      if (pending) {
-        pendingPrioritiesRef.current = null;
-        void savePriorities(pending).catch(() => {});
-      }
     };
   }, [load]);
-
-  function onPriorityChange(index: number, value: string) {
-    const next = [...priorities];
-    next[index] = value;
-    while (next.length < 3) next.push("");
-    pendingPrioritiesRef.current = next.slice(0, 3);
-    setPriorities(next.slice(0, 3));
-    setPrioritySaveLabel("Waiting 5s…");
-    if (priorityDebounceRef.current) clearTimeout(priorityDebounceRef.current);
-    priorityDebounceRef.current = setTimeout(() => {
-      void flushPriorities();
-    }, 5000);
-  }
 
   const progress = useMemo(() => {
     if (!state) return null;
@@ -242,10 +196,15 @@ export function TodoListScreen() {
     if (!title || !current) return;
 
     const previous = current;
+    const positions = current.items
+      .map((item) => item.position)
+      .filter((pos): pos is number => typeof pos === "number");
     const optimisticItem: TodoItem = {
       id: tempId.current--,
       title,
       kind: createKind,
+      priority: "none",
+      position: positions.length ? Math.min(...positions) - 1 : 0,
       completed: false,
       createdAt: new Date().toISOString(),
       completedAt: null,
@@ -367,10 +326,51 @@ export function TodoListScreen() {
     endSync();
   }
 
+  /** Swap with the visible neighbour; only within the same open/done group since done items always sort last. */
+  async function onMove(item: TodoItem, direction: -1 | 1) {
+    const current = stateRef.current;
+    if (!current) return;
+
+    const index = items.findIndex((row) => row.id === item.id);
+    const neighbor = items[index + direction];
+    if (index < 0 || !neighbor || neighbor.completed !== item.completed) return;
+
+    const indexed = current.items.map((row, i) => ({ ...row, position: i }));
+    const ownPos = indexed.find((row) => row.id === item.id)?.position;
+    const neighborPos = indexed.find((row) => row.id === neighbor.id)?.position;
+    if (ownPos == null || neighborPos == null) return;
+
+    const previous = current;
+    const next = withTodoItems(
+      current,
+      indexed.map((row) => {
+        if (row.id === item.id) return { ...row, position: neighborPos };
+        if (row.id === neighbor.id) return { ...row, position: ownPos };
+        return row;
+      })
+    );
+
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    beginSync();
+    await optimisticUpdate({
+      previous,
+      next,
+      setState,
+      request: () =>
+        reorderTodos(next.items.filter((row) => row.id > 0).map((row) => row.id)),
+      onError: (err) => {
+        showError(err instanceof Error ? err.message : "Reorder failed");
+      },
+    });
+    endSync();
+  }
+
   function startEdit(item: TodoItem) {
     savingRef.current = false;
     setEditingId(item.id);
     setEditDraft(item.title);
+    setEditKind(normalizeTodoKind(item.kind));
+    setEditPriority(normalizeTodoPriority(item.priority));
     editDraftRef.current = item.title;
   }
 
@@ -392,8 +392,16 @@ export function TodoListScreen() {
       return;
     }
 
+    const kind = editKind;
+    const priority = editPriority;
     const existing = current.items.find((item) => item.id === id);
-    if (existing && existing.title === title) {
+    const changes: { title?: string; kind?: TodoKind; priority?: TodoPriority } = {};
+    if (!existing || existing.title !== title) changes.title = title;
+    if (!existing || normalizeTodoKind(existing.kind) !== kind) changes.kind = kind;
+    if (!existing || normalizeTodoPriority(existing.priority) !== priority) {
+      changes.priority = priority;
+    }
+    if (Object.keys(changes).length === 0) {
       setEditingId(null);
       setEditDraft("");
       return;
@@ -403,7 +411,9 @@ export function TodoListScreen() {
     const previous = current;
     const next = withTodoItems(
       current,
-      current.items.map((item) => (item.id === id ? { ...item, title } : item))
+      current.items.map((item) =>
+        item.id === id ? { ...item, title, kind, priority } : item
+      )
     );
 
     setEditingId(null);
@@ -414,11 +424,18 @@ export function TodoListScreen() {
       previous,
       next,
       setState,
-      request: () => updateTodo(id, { title }),
-      onSuccess: () => showToast("Todo updated."),
+      request: () => updateTodo(id, changes),
+      onSuccess: () =>
+        showToast(
+          changes.kind && kindFilter !== "all" && changes.kind !== kindFilter
+            ? `Moved to ${KIND_META[kind].label}.`
+            : "Todo updated."
+        ),
       onError: (err) => {
         setEditingId(id);
         setEditDraft(title);
+        setEditKind(kind);
+        setEditPriority(priority);
         editDraftRef.current = title;
         showError(err instanceof Error ? err.message : "Update failed");
       },
@@ -458,10 +475,154 @@ export function TodoListScreen() {
 
   const track = dark ? colors.stone800 : colors.sand100;
 
-  function renderItem({ item }: { item: TodoItem }) {
-    const editing = editingId === item.id;
+  function renderEditor(item: TodoItem, index: number) {
+    const meta = KIND_META[editKind];
+    const above = items[index - 1];
+    const below = items[index + 1];
+    const canMoveUp = Boolean(above && above.completed === item.completed);
+    const canMoveDown = Boolean(below && below.completed === item.completed);
+    const chipIdle = dark ? colors.stone800 : colors.sand100;
+
+    return (
+      <View
+        style={[
+          styles.editCard,
+          { backgroundColor: p.card, borderColor: meta.accent },
+        ]}
+      >
+        <TextInput
+          value={editDraft}
+          onChangeText={(value) => {
+            editDraftRef.current = value;
+            setEditDraft(value);
+          }}
+          style={[styles.editInput, { color: p.text, borderColor: p.border }]}
+          autoFocus
+          returnKeyType="done"
+          onSubmitEditing={saveEdit}
+          blurOnSubmit
+          placeholderTextColor={p.textSoft}
+        />
+
+        <Text style={[styles.editLabel, { color: p.textSoft }]}>List</Text>
+        <View style={styles.editChips}>
+          {TODO_KIND_ORDER.map((key) => {
+            const kindMeta = KIND_META[key];
+            const active = editKind === key;
+            return (
+              <Pressable
+                key={key}
+                onPress={() => setEditKind(key)}
+                style={[
+                  styles.editChip,
+                  { backgroundColor: active ? kindMeta.accent : chipIdle },
+                ]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+              >
+                <Ionicons
+                  name={kindMeta.icon}
+                  size={12}
+                  color={active ? colors.white : kindMeta.accent}
+                />
+                <Text
+                  style={[
+                    styles.editChipText,
+                    { color: active ? colors.white : p.textMuted },
+                  ]}
+                >
+                  {kindMeta.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Text style={[styles.editLabel, { color: p.textSoft }]}>Priority</Text>
+        <View style={styles.editChips}>
+          {TODO_PRIORITY_ORDER.map((key) => {
+            const priorityMeta = PRIORITY_META[key];
+            const active = editPriority === key;
+            return (
+              <Pressable
+                key={key}
+                onPress={() => setEditPriority(key)}
+                style={[
+                  styles.editChip,
+                  { backgroundColor: active ? priorityMeta.color : chipIdle },
+                ]}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: active }}
+              >
+                <Ionicons
+                  name={key === "none" ? "flag-outline" : "flag"}
+                  size={12}
+                  color={active ? colors.white : priorityMeta.color}
+                />
+                <Text
+                  style={[
+                    styles.editChipText,
+                    { color: active ? colors.white : p.textMuted },
+                  ]}
+                >
+                  {priorityMeta.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <View style={styles.editFooter}>
+          <View style={styles.actions}>
+            <Pressable
+              onPress={() => onMove(item, -1)}
+              disabled={!canMoveUp}
+              hitSlop={8}
+              style={[styles.moveBtn, { borderColor: p.border, opacity: canMoveUp ? 1 : 0.35 }]}
+              accessibilityLabel="Move up"
+            >
+              <Ionicons name="arrow-up" size={16} color={p.text} />
+            </Pressable>
+            <Pressable
+              onPress={() => onMove(item, 1)}
+              disabled={!canMoveDown}
+              hitSlop={8}
+              style={[styles.moveBtn, { borderColor: p.border, opacity: canMoveDown ? 1 : 0.35 }]}
+              accessibilityLabel="Move down"
+            >
+              <Ionicons name="arrow-down" size={16} color={p.text} />
+            </Pressable>
+          </View>
+          <View style={styles.actions}>
+            <Pressable
+              onPress={cancelEdit}
+              hitSlop={8}
+              style={styles.actionHit}
+              accessibilityLabel="Cancel edit"
+            >
+              <Ionicons name="close" size={20} color={p.textSoft} />
+            </Pressable>
+            <Pressable
+              onPress={saveEdit}
+              hitSlop={8}
+              style={styles.actionHit}
+              accessibilityLabel="Save todo"
+            >
+              <Ionicons name="checkmark-circle" size={22} color={meta.accent} />
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
+  function renderItem({ item, index }: { item: TodoItem; index: number }) {
+    if (editingId === item.id) return renderEditor(item, index);
+
     const itemKind = normalizeTodoKind(item.kind);
     const meta = KIND_META[itemKind];
+    const priority = normalizeTodoPriority(item.priority);
+    const priorityMeta = PRIORITY_META[priority];
 
     return (
       <View
@@ -469,8 +630,8 @@ export function TodoListScreen() {
           styles.row,
           {
             backgroundColor: p.card,
-            borderColor: editing ? meta.accent : p.border,
-            opacity: item.completed && !editing ? 0.72 : 1,
+            borderColor: p.border,
+            opacity: item.completed ? 0.72 : 1,
           },
         ]}
       >
@@ -480,7 +641,6 @@ export function TodoListScreen() {
           style={styles.checkHit}
           accessibilityRole="checkbox"
           accessibilityState={{ checked: item.completed }}
-          disabled={editing}
         >
           <View
             style={[
@@ -492,7 +652,6 @@ export function TodoListScreen() {
                     ? colors.stone500
                     : colors.stone300,
                 backgroundColor: item.completed ? meta.accent : "transparent",
-                opacity: editing ? 0.45 : 1,
               },
             ]}
           >
@@ -516,88 +675,55 @@ export function TodoListScreen() {
           <Ionicons name={meta.icon} size={14} color={meta.accent} />
         </Pressable>
 
-        {editing ? (
-          <TextInput
-            value={editDraft}
-            onChangeText={(value) => {
-              editDraftRef.current = value;
-              setEditDraft(value);
-            }}
-            style={[styles.editInput, { color: p.text, borderColor: p.border }]}
-            autoFocus
-            returnKeyType="done"
-            onSubmitEditing={saveEdit}
-            blurOnSubmit
-            placeholderTextColor={p.textSoft}
-          />
-        ) : (
-          <Pressable
-            style={styles.titleHit}
-            onPress={() => onToggle(item.id)}
-            onLongPress={() => startEdit(item)}
+        <Pressable
+          style={styles.titleHit}
+          onPress={() => onToggle(item.id)}
+          onLongPress={() => startEdit(item)}
+        >
+          <Text
+            style={[
+              styles.itemTitle,
+              {
+                color: p.text,
+                textDecorationLine: item.completed ? "line-through" : "none",
+              },
+            ]}
+            numberOfLines={3}
           >
-            <Text
-              style={[
-                styles.itemTitle,
-                {
-                  color: p.text,
-                  textDecorationLine: item.completed ? "line-through" : "none",
-                },
-              ]}
-              numberOfLines={3}
-            >
-              {item.title}
-            </Text>
+            {item.title}
+          </Text>
+          <View style={styles.captionRow}>
             <Text style={[styles.kindCaption, { color: meta.accent }]}>
               {meta.label}
             </Text>
-          </Pressable>
-        )}
+            {priority !== "none" ? (
+              <View style={styles.priorityTag}>
+                <Ionicons name="flag" size={10} color={priorityMeta.color} />
+                <Text style={[styles.kindCaption, { color: priorityMeta.color }]}>
+                  {priorityMeta.label}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+        </Pressable>
 
         <View style={styles.actions}>
-          {editing ? (
-            <>
-              <Pressable
-                onPress={cancelEdit}
-                hitSlop={8}
-                style={styles.actionHit}
-                accessibilityLabel="Cancel edit"
-              >
-                <Ionicons name="close" size={20} color={p.textSoft} />
-              </Pressable>
-              <Pressable
-                onPress={saveEdit}
-                hitSlop={8}
-                style={styles.actionHit}
-                accessibilityLabel="Save todo"
-              >
-                <Ionicons
-                  name="checkmark-circle"
-                  size={22}
-                  color={meta.accent}
-                />
-              </Pressable>
-            </>
-          ) : (
-            <>
-              <Pressable
-                onPress={() => startEdit(item)}
-                hitSlop={8}
-                style={styles.actionHit}
-                accessibilityLabel="Edit todo"
-              >
-                <Ionicons name="create-outline" size={18} color={p.textSoft} />
-              </Pressable>
-              <Pressable
-                onPress={() => setConfirm({ type: "delete", item })}
-                hitSlop={8}
-                style={styles.actionHit}
-                accessibilityLabel="Delete todo"
-              >
-                <Ionicons name="trash-outline" size={18} color={p.textSoft} />
-              </Pressable>
-            </>
-          )}
+          <Pressable
+            onPress={() => startEdit(item)}
+            hitSlop={8}
+            style={styles.actionHit}
+            accessibilityLabel="Edit todo"
+          >
+            <Ionicons name="create-outline" size={18} color={p.textSoft} />
+          </Pressable>
+          <Pressable
+            onPress={() => setConfirm({ type: "delete", item })}
+            hitSlop={8}
+            style={styles.actionHit}
+            accessibilityLabel="Delete todo"
+          >
+            <Ionicons name="trash-outline" size={18} color={p.textSoft} />
+          </Pressable>
         </View>
       </View>
     );
@@ -645,69 +771,6 @@ export function TodoListScreen() {
         <Text style={[styles.subtitle, { color: p.textMuted }]}>
           One list — pick Daily, Task, or Wishlist when you add.
         </Text>
-
-        <View
-          style={[
-            styles.priorityCard,
-            { backgroundColor: p.card, borderColor: p.border },
-          ]}
-        >
-          <View style={styles.priorityHeader}>
-            <View style={styles.priorityTitleRow}>
-              <View style={styles.priorityBadge}>
-                <Text style={styles.priorityBadgeText}>3</Text>
-              </View>
-              <Text style={[styles.priorityHeading, { color: p.text }]}>
-                Today's Top 3 Priorities
-              </Text>
-            </View>
-            <Text
-              style={[
-                styles.priorityStatus,
-                {
-                  color:
-                    prioritySaveLabel === "Auto-saved"
-                      ? p.textSoft
-                      : prioritySaveLabel.startsWith("Save failed")
-                        ? colors.rose300
-                        : colors.amber600,
-                },
-              ]}
-            >
-              {prioritySaveLabel}
-            </Text>
-          </View>
-          {[0, 1, 2].map((idx) => (
-            <View key={idx} style={styles.priorityRow}>
-              <Text style={[styles.priorityNum, { color: p.textSoft }]}>
-                {idx + 1}.
-              </Text>
-              <TextInput
-                value={priorities[idx] || ""}
-                onChangeText={(v) => onPriorityChange(idx, v)}
-                onBlur={() => {
-                  if (pendingPrioritiesRef.current) void flushPriorities();
-                }}
-                placeholder={
-                  idx === 0
-                    ? "Main deep work goal..."
-                    : idx === 1
-                      ? "Second key outcome..."
-                      : "Personal / health win..."
-                }
-                placeholderTextColor={p.textSoft}
-                style={[
-                  styles.priorityInput,
-                  {
-                    backgroundColor: dark ? colors.sand950 : colors.sand50,
-                    borderColor: p.border,
-                    color: p.text,
-                  },
-                ]}
-              />
-            </View>
-          ))}
-        </View>
 
         {progress && progress.total > 0 ? (
           <View style={styles.progressBlock}>
@@ -1052,65 +1115,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 21,
   },
-  priorityCard: {
-    marginTop: 16,
-    borderWidth: 1,
-    borderRadius: 18,
-    padding: 16,
-  },
-  priorityHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 12,
-    gap: 8,
-  },
-  priorityTitleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    flexShrink: 1,
-  },
-  priorityBadge: {
-    width: 24,
-    height: 24,
-    borderRadius: 8,
-    backgroundColor: colors.serenity100,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  priorityBadgeText: {
-    fontSize: 11,
-    fontWeight: "800",
-    color: colors.serenity600,
-  },
-  priorityHeading: {
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  priorityStatus: {
-    fontSize: 11,
-    fontWeight: "600",
-  },
-  priorityRow: {
-    marginBottom: 8,
-  },
-  priorityNum: {
-    position: "absolute",
-    left: 12,
-    top: 12,
-    zIndex: 1,
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  priorityInput: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingLeft: 28,
-    paddingRight: 12,
-    fontSize: 14,
-  },
   progressBlock: {
     marginTop: 16,
     gap: 8,
@@ -1243,8 +1247,64 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 0.2,
   },
+  captionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  priorityTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+  },
+  editCard: {
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 12,
+    marginHorizontal: 24,
+    marginBottom: 10,
+    gap: 8,
+  },
+  editLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    marginTop: 4,
+  },
+  editChips: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+  },
+  editChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  editChipText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  editFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginTop: 4,
+  },
+  moveBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 9,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: 6,
+  },
   editInput: {
-    flex: 1,
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 10,

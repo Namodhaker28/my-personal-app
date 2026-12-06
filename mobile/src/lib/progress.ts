@@ -3,6 +3,7 @@ import type {
   TodoItem,
   TodoKind,
   TodoListState,
+  TodoPriority,
   TodoProgress,
 } from "../types/todos";
 import type { WorkoutExercise, WorkoutPlanState } from "../types/workoutPlan";
@@ -37,6 +38,9 @@ export function buildTodoByKind(items: TodoItem[]) {
 export function sortTodoItems(items: TodoItem[]): TodoItem[] {
   return [...items].sort((a, b) => {
     if (a.completed !== b.completed) return a.completed ? 1 : -1;
+    const aPos = a.position ?? Number.POSITIVE_INFINITY;
+    const bPos = b.position ?? Number.POSITIVE_INFINITY;
+    if (aPos !== bPos) return aPos - bPos;
     const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
     const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
     return bTime - aTime;
@@ -62,6 +66,17 @@ export function normalizeTodoKind(kind?: TodoKind | string | null): TodoKind {
 }
 
 export const TODO_KIND_ORDER: TodoKind[] = ["daily", "task", "wishlist"];
+
+export const TODO_PRIORITY_ORDER: TodoPriority[] = ["none", "low", "medium", "high"];
+
+export function normalizeTodoPriority(
+  priority?: TodoPriority | string | null
+): TodoPriority {
+  if (priority === "low" || priority === "medium" || priority === "high") {
+    return priority;
+  }
+  return "none";
+}
 
 export function nextTodoKind(kind?: TodoKind | string | null): TodoKind {
   const current = normalizeTodoKind(kind);

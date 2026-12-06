@@ -1,5 +1,5 @@
 import { API_BASE_URL, USER_ID } from "../config";
-import type { TodoKind, TodoListState } from "../types/todos";
+import type { TodoKind, TodoListState, TodoPriority } from "../types/todos";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -38,11 +38,18 @@ export function toggleTodo(id: number) {
 
 export function updateTodo(
   id: number,
-  input: { title?: string; kind?: TodoKind }
+  input: { title?: string; kind?: TodoKind; priority?: TodoPriority }
 ) {
   return request<TodoListState>(`/api/todos/${id}`, {
     method: "PATCH",
     body: JSON.stringify(input),
+  });
+}
+
+export function reorderTodos(ids: number[]) {
+  return request<TodoListState>("/api/todos/reorder", {
+    method: "POST",
+    body: JSON.stringify({ ids }),
   });
 }
 

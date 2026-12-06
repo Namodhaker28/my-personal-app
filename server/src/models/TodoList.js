@@ -10,6 +10,14 @@ const todoItemSchema = new mongoose.Schema(
       enum: ["daily", "task", "wishlist"],
       default: "daily",
     },
+    /** none | low | medium | high */
+    priority: {
+      type: String,
+      enum: ["none", "low", "medium", "high"],
+      default: "none",
+    },
+    /** Manual sort order (ascending). No default so legacy items can be detected and backfilled. */
+    position: { type: Number },
     completed: { type: Boolean, default: false },
     createdAt: { type: Date, default: Date.now },
     completedAt: { type: Date, default: null },

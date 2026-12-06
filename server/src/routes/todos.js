@@ -3,11 +3,46 @@ const TodoList = require("../models/TodoList");
 
 const router = express.Router();
 const VALID_KINDS = new Set(["daily", "task", "wishlist"]);
+const VALID_PRIORITIES = new Set(["none", "low", "medium", "high"]);
 
 function normalizeKind(raw, fallback = "daily") {
   if (typeof raw !== "string") return fallback;
   const kind = raw.trim().toLowerCase();
   return VALID_KINDS.has(kind) ? kind : fallback;
+}
+
+function normalizePriority(raw, fallback = "none") {
+  if (typeof raw !== "string") return fallback;
+  const priority = raw.trim().toLowerCase();
+  return VALID_PRIORITIES.has(priority) ? priority : fallback;
+}
+
+function hasPosition(item) {
+  return typeof item.position === "number" && Number.isFinite(item.position);
+}
+
+function toPlainItem(item, overrides = {}) {
+  return {
+    id: item.id,
+    title: item.title,
+    kind: normalizeKind(item.kind, "task"),
+    priority: normalizePriority(item.priority),
+    position: hasPosition(item) ? item.position : undefined,
+    completed: Boolean(item.completed),
+    createdAt: item.createdAt || new Date(),
+    completedAt: item.completedAt || null,
+    ...overrides,
+  };
+}
+
+function compareItems(a, b) {
+  if (a.completed !== b.completed) return a.completed ? 1 : -1;
+  const aPos = hasPosition(a) ? a.position : Number.POSITIVE_INFINITY;
+  const bPos = hasPosition(b) ? b.position : Number.POSITIVE_INFINITY;
+  if (aPos !== bPos) return aPos - bPos;
+  const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+  const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+  return bTime - aTime;
 }
 
 async function getOrCreateDoc(userId) {
@@ -44,6 +79,8 @@ function serializeItems(rawItems) {
       id: item.id,
       title: item.title,
       kind: normalizeKind(item.kind, "task"),
+      priority: normalizePriority(item.priority),
+      position: hasPosition(item) ? item.position : null,
       completed: Boolean(item.completed),
       createdAt: item.createdAt
         ? new Date(item.createdAt).toISOString()
@@ -52,12 +89,7 @@ function serializeItems(rawItems) {
         ? new Date(item.completedAt).toISOString()
         : null,
     }))
-    .sort((a, b) => {
-      if (a.completed !== b.completed) return a.completed ? 1 : -1;
-      const aTime = a.createdAt ? Date.parse(a.createdAt) : 0;
-      const bTime = b.createdAt ? Date.parse(b.createdAt) : 0;
-      return bTime - aTime;
-    });
+    .sort(compareItems);
 }
 
 function serialize(doc) {
@@ -97,27 +129,31 @@ function needsKindBackfill(items) {
   );
 }
 
-/** Unique ids + backfill missing kind as "task" (legacy lingering items). */
+function needsPositionBackfill(items) {
+  return (items || []).some((item) => !hasPosition(item));
+}
+
+/** Unique ids + backfill missing kind as "task" and missing positions (legacy items). */
 async function repairItems(doc) {
   if (!doc) return doc;
 
   const needsIdRepair = hasDuplicateIds(doc.items);
   const needsKind = needsKindBackfill(doc.items);
-  if (!needsIdRepair && !needsKind) return doc;
+  const needsPosition = needsPositionBackfill(doc.items);
+  if (!needsIdRepair && !needsKind && !needsPosition) return doc;
 
   let nextId = 1;
   const repaired = (doc.items || []).map((item) => {
     const id = needsIdRepair ? nextId++ : item.id;
     if (!needsIdRepair) nextId = Math.max(nextId, (item.id || 0) + 1);
-    return {
-      id,
-      title: item.title,
-      kind: normalizeKind(item.kind, "task"),
-      completed: Boolean(item.completed),
-      createdAt: item.createdAt || new Date(),
-      completedAt: item.completedAt || null,
-    };
+    return toPlainItem(item, { id });
   });
+
+  if (needsPosition) {
+    [...repaired].sort(compareItems).forEach((item, index) => {
+      item.position = index;
+    });
+  }
 
   return TodoList.findOneAndUpdate(
     { _id: doc._id },
@@ -169,15 +205,56 @@ router.post("/clear-completed", async (req, res) => {
   }
 });
 
+router.post("/reorder", async (req, res) => {
+  try {
+    const rawIds = req.body?.ids;
+    if (!Array.isArray(rawIds) || rawIds.length === 0) {
+      return res.status(400).json({ error: "ids must be a non-empty array" });
+    }
+    const ids = rawIds.map(parseTodoId);
+    if (ids.some((id) => id == null) || new Set(ids).size !== ids.length) {
+      return res.status(400).json({ error: "ids must be unique todo ids" });
+    }
+
+    const doc = await loadReadyDoc(req.userId);
+    const rank = new Map(ids.map((id, index) => [id, index]));
+    const fallbackRank = new Map(
+      serializeItems(doc.items)
+        .filter((item) => !rank.has(item.id))
+        .map((item, index) => [item.id, ids.length + index])
+    );
+
+    const items = (doc.items || []).map((item) =>
+      toPlainItem(item, {
+        position: rank.has(item.id) ? rank.get(item.id) : fallbackRank.get(item.id),
+      })
+    );
+
+    const updated = await TodoList.findOneAndUpdate(
+      { _id: doc._id },
+      { $set: { items } },
+      { new: true }
+    );
+
+    res.json(serialize(updated || { items: [] }));
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Failed to reorder todos" });
+  }
+});
+
 router.post("/", async (req, res) => {
   try {
-    const { title, kind: rawKind } = req.body || {};
+    const { title, kind: rawKind, priority: rawPriority } = req.body || {};
     if (!title || typeof title !== "string" || !title.trim()) {
       return res.status(400).json({ error: "Title is required" });
     }
     const kind = normalizeKind(rawKind, "daily");
+    const priority = normalizePriority(rawPriority);
 
-    await loadReadyDoc(req.userId);
+    const doc = await loadReadyDoc(req.userId);
+    const positions = (doc.items || []).filter(hasPosition).map((t) => t.position);
+    const position = positions.length ? Math.min(...positions) - 1 : 0;
 
     const counter = await TodoList.findOneAndUpdate(
       { userId: req.userId },
@@ -194,6 +271,8 @@ router.post("/", async (req, res) => {
             id,
             title: title.trim(),
             kind,
+            priority,
+            position,
             completed: false,
             createdAt: new Date(),
             completedAt: null,
@@ -263,7 +342,7 @@ router.patch("/:id", async (req, res) => {
       return res.status(400).json({ error: "Invalid todo id" });
     }
 
-    const { title, kind: rawKind } = req.body || {};
+    const { title, kind: rawKind, priority: rawPriority } = req.body || {};
     const $set = {};
 
     if (title !== undefined) {
@@ -275,6 +354,13 @@ router.patch("/:id", async (req, res) => {
 
     if (rawKind !== undefined) {
       $set["items.$.kind"] = normalizeKind(rawKind);
+    }
+
+    if (rawPriority !== undefined) {
+      if (!VALID_PRIORITIES.has(String(rawPriority).trim().toLowerCase())) {
+        return res.status(400).json({ error: "Invalid priority" });
+      }
+      $set["items.$.priority"] = normalizePriority(rawPriority);
     }
 
     if (Object.keys($set).length === 0) {

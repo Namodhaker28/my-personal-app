@@ -18,6 +18,7 @@ import {
   updateTheme,
 } from "../api/morningFlow";
 import { SectionLoader, SyncBadge } from "../components/SectionLoader";
+import { TopPriorities } from "../components/TopPriorities";
 import { useSyncing } from "../hooks/useSyncing";
 import { optimisticUpdate } from "../lib/optimistic";
 import { buildMorningProgress } from "../lib/progress";
@@ -514,6 +515,15 @@ export function MorningFlowScreen() {
             />
           </View>
         </View>
+
+        <TopPriorities
+          key={state.dateKey}
+          initial={state.priorities}
+          p={p}
+          dark={dark}
+          onSyncStart={beginSync}
+          onSyncEnd={endSync}
+        />
 
         {timer ? (
           <View style={[styles.timerBanner, { backgroundColor: p.timerBg }]}>

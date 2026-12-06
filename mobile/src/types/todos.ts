@@ -1,9 +1,13 @@
 export type TodoKind = "daily" | "task" | "wishlist";
 
+export type TodoPriority = "none" | "low" | "medium" | "high";
+
 export type TodoItem = {
   id: number;
   title: string;
   kind: TodoKind;
+  priority: TodoPriority;
+  position: number | null;
   completed: boolean;
   createdAt: string | null;
   completedAt: string | null;
