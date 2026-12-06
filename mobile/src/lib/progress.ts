@@ -26,9 +26,11 @@ export function buildTodoProgress(items: TodoItem[]): TodoProgress {
 export function buildTodoByKind(items: TodoItem[]) {
   const daily = items.filter((item) => item.kind === "daily");
   const task = items.filter((item) => item.kind === "task");
+  const wishlist = items.filter((item) => item.kind === "wishlist");
   return {
     daily: buildTodoProgress(daily),
     task: buildTodoProgress(task),
+    wishlist: buildTodoProgress(wishlist),
   };
 }
 
@@ -55,7 +57,16 @@ export function withTodoItems(
 }
 
 export function normalizeTodoKind(kind?: TodoKind | string | null): TodoKind {
-  return kind === "task" ? "task" : "daily";
+  if (kind === "task" || kind === "wishlist") return kind;
+  return "daily";
+}
+
+export const TODO_KIND_ORDER: TodoKind[] = ["daily", "task", "wishlist"];
+
+export function nextTodoKind(kind?: TodoKind | string | null): TodoKind {
+  const current = normalizeTodoKind(kind);
+  const index = TODO_KIND_ORDER.indexOf(current);
+  return TODO_KIND_ORDER[(index + 1) % TODO_KIND_ORDER.length];
 }
 
 export function buildWorkoutProgress(

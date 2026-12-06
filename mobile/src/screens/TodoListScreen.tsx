@@ -5,6 +5,7 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -28,7 +29,11 @@ import { ProgressBar } from "../components/ProgressBar";
 import { SectionLoader, SyncBadge } from "../components/SectionLoader";
 import { useSyncing } from "../hooks/useSyncing";
 import { optimisticUpdate } from "../lib/optimistic";
-import { normalizeTodoKind, withTodoItems } from "../lib/progress";
+import {
+  nextTodoKind,
+  normalizeTodoKind,
+  withTodoItems,
+} from "../lib/progress";
 import { colors, palette, type ThemeMode } from "../theme";
 import type { TodoItem, TodoKind, TodoListState } from "../types/todos";
 
@@ -58,7 +63,21 @@ const KIND_META: Record<
     accent: colors.serenity500,
     soft: colors.serenity100,
   },
+  wishlist: {
+    label: "Wishlist",
+    short: "Later",
+    icon: "gift",
+    accent: colors.sage500,
+    soft: colors.sage100,
+  },
 };
+
+function kindAccent(kind: KindFilter) {
+  if (kind === "daily") return colors.amber500;
+  if (kind === "task") return colors.serenity500;
+  if (kind === "wishlist") return colors.sage500;
+  return colors.serenity500;
+}
 
 export function TodoListScreen() {
   const systemScheme = useColorScheme();
@@ -214,6 +233,7 @@ export function TodoListScreen() {
 
   const dailyActive = state?.byKind?.daily?.active ?? 0;
   const taskActive = state?.byKind?.task?.active ?? 0;
+  const wishlistActive = state?.byKind?.wishlist?.active ?? 0;
   const createMeta = KIND_META[createKind];
 
   async function onAdd() {
@@ -233,6 +253,7 @@ export function TodoListScreen() {
     const next = withTodoItems(current, [optimisticItem, ...current.items]);
 
     setDraft("");
+    setKindFilter(createKind);
     setStatusFilter("active");
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     beginSync();
@@ -320,8 +341,7 @@ export function TodoListScreen() {
   async function onCycleKind(item: TodoItem) {
     const current = stateRef.current;
     if (!current) return;
-    const nextKind: TodoKind =
-      normalizeTodoKind(item.kind) === "daily" ? "task" : "daily";
+    const nextKind = nextTodoKind(item.kind);
 
     const previous = current;
     const next = withTodoItems(
@@ -339,9 +359,7 @@ export function TodoListScreen() {
       setState,
       request: () => updateTodo(item.id, { kind: nextKind }),
       onSuccess: () =>
-        showToast(
-          nextKind === "daily" ? "Marked as Daily." : "Marked as Task."
-        ),
+        showToast(`Moved to ${KIND_META[nextKind].label}.`),
       onError: (err) => {
         showError(err instanceof Error ? err.message : "Update failed");
       },
@@ -625,7 +643,7 @@ export function TodoListScreen() {
         </View>
         <Text style={[styles.title, { color: p.text }]}>Todo List</Text>
         <Text style={[styles.subtitle, { color: p.textMuted }]}>
-          One list — mark Daily or Task when you add something.
+          One list — pick Daily, Task, or Wishlist when you add.
         </Text>
 
         <View
@@ -707,13 +725,7 @@ export function TodoListScreen() {
             <ProgressBar
               value={progress.completed}
               max={progress.total}
-              color={
-                kindFilter === "daily"
-                  ? colors.amber500
-                  : kindFilter === "task"
-                    ? colors.serenity500
-                    : colors.serenity500
-              }
+              color={kindAccent(kindFilter)}
               trackColor={track}
             />
           </View>
@@ -721,62 +733,11 @@ export function TodoListScreen() {
       </View>
 
       <View style={styles.composerBlock}>
-        <View style={styles.createKindRow}>
-          {(["daily", "task"] as TodoKind[]).map((key) => {
-            const meta = KIND_META[key];
-            const active = createKind === key;
-            return (
-              <Pressable
-                key={key}
-                onPress={() => setCreateKind(key)}
-                style={[
-                  styles.createKindChip,
-                  {
-                    backgroundColor: active
-                      ? meta.accent
-                      : dark
-                        ? colors.stone800
-                        : colors.sand100,
-                  },
-                ]}
-              >
-                <Ionicons
-                  name={meta.icon}
-                  size={14}
-                  color={active ? colors.white : meta.accent}
-                />
-                <Text
-                  style={[
-                    styles.createKindText,
-                    { color: active ? colors.white : p.textMuted },
-                  ]}
-                >
-                  {meta.label}
-                </Text>
-                <Text
-                  style={[
-                    styles.createKindHint,
-                    {
-                      color: active ? "rgba(255,255,255,0.8)" : p.textSoft,
-                    },
-                  ]}
-                >
-                  {meta.short}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
-
         <View style={styles.composer}>
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder={
-              createKind === "daily"
-                ? "Add a daily todo…"
-                : "Add a longer task…"
-            }
+            placeholder={`Add to ${createMeta.label.toLowerCase()}…`}
             placeholderTextColor={p.textSoft}
             style={[
               styles.input,
@@ -790,6 +751,36 @@ export function TodoListScreen() {
             onSubmitEditing={onAdd}
             blurOnSubmit={false}
           />
+          <View style={styles.createKindChips}>
+            {(["daily", "task", "wishlist"] as TodoKind[]).map((key) => {
+              const meta = KIND_META[key];
+              const active = createKind === key;
+              return (
+                <Pressable
+                  key={key}
+                  onPress={() => setCreateKind(key)}
+                  style={[
+                    styles.createKindChip,
+                    {
+                      backgroundColor: active
+                        ? meta.accent
+                        : dark
+                          ? colors.stone800
+                          : colors.sand100,
+                    },
+                  ]}
+                  accessibilityLabel={`Add to ${meta.label}`}
+                  accessibilityState={{ selected: active }}
+                >
+                  <Ionicons
+                    name={meta.icon}
+                    size={13}
+                    color={active ? colors.white : meta.accent}
+                  />
+                </Pressable>
+              );
+            })}
+          </View>
           <Pressable
             onPress={onAdd}
             style={({ pressed }) => [
@@ -804,7 +795,12 @@ export function TodoListScreen() {
         </View>
       </View>
 
-      <View style={styles.filters}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.filters}
+        style={styles.filtersScroll}
+      >
         {(
           [
             { key: "all" as const, label: "All", count: state?.progress.active },
@@ -820,15 +816,16 @@ export function TodoListScreen() {
               count: taskActive,
               icon: KIND_META.task.icon,
             },
+            {
+              key: "wishlist" as const,
+              label: "Wish",
+              count: wishlistActive,
+              icon: KIND_META.wishlist.icon,
+            },
           ] as const
         ).map((chip) => {
           const active = kindFilter === chip.key;
-          const accent =
-            chip.key === "daily"
-              ? colors.amber500
-              : chip.key === "task"
-                ? colors.serenity500
-                : colors.serenity500;
+          const accent = kindAccent(chip.key);
           return (
             <Pressable
               key={chip.key}
@@ -865,16 +862,21 @@ export function TodoListScreen() {
             </Pressable>
           );
         })}
-      </View>
 
-      <View style={styles.statusFilters}>
+        <View
+          style={[
+            styles.filterDivider,
+            { backgroundColor: dark ? colors.stone500 : colors.sand200 },
+          ]}
+        />
+
         {(["all", "active", "done"] as StatusFilter[]).map((key) => {
           const active = statusFilter === key;
           const label =
-            key === "all" ? "Any status" : key === "active" ? "Open" : "Done";
+            key === "all" ? "Any" : key === "active" ? "Open" : "Done";
           return (
             <Pressable
-              key={key}
+              key={`status-${key}`}
               onPress={() => setStatusFilter(key)}
               style={[
                 styles.statusChip,
@@ -884,7 +886,9 @@ export function TodoListScreen() {
                     ? dark
                       ? "#0c4a6e55"
                       : colors.serenity50
-                    : "transparent",
+                    : dark
+                      ? colors.stone800
+                      : colors.sand100,
                 },
               ]}
             >
@@ -899,7 +903,7 @@ export function TodoListScreen() {
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
     </View>
   );
 
@@ -926,7 +930,7 @@ export function TodoListScreen() {
                 Nothing here
               </Text>
               <Text style={[styles.emptyBody, { color: p.textMuted }]}>
-                Pick Daily or Task above, then add something to the list.
+                Pick a list chip beside the input, then add something.
               </Text>
             </View>
           }
@@ -1125,39 +1129,31 @@ const styles = StyleSheet.create({
     marginTop: 4,
     gap: 10,
   },
-  createKindRow: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  createKindChip: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingVertical: 10,
-    borderRadius: 12,
-  },
-  createKindText: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  createKindHint: {
-    fontSize: 11,
-    fontWeight: "600",
-  },
   composer: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 8,
   },
   input: {
     flex: 1,
+    minWidth: 0,
     borderWidth: 1,
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: Platform.OS === "ios" ? 14 : 10,
     fontSize: 16,
+  },
+  createKindChips: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  createKindChip: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
   },
   addBtn: {
     width: 48,
@@ -1166,11 +1162,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  filtersScroll: {
+    marginTop: 14,
+    marginBottom: 4,
+  },
   filters: {
     flexDirection: "row",
+    alignItems: "center",
     gap: 8,
     paddingHorizontal: 24,
-    marginTop: 14,
+    paddingRight: 28,
   },
   filterChip: {
     flexDirection: "row",
@@ -1184,12 +1185,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "700",
   },
-  statusFilters: {
-    flexDirection: "row",
-    gap: 8,
-    paddingHorizontal: 24,
-    marginTop: 10,
-    marginBottom: 4,
+  filterDivider: {
+    width: 1,
+    height: 18,
+    marginHorizontal: 2,
+    borderRadius: 1,
   },
   statusChip: {
     borderWidth: 1,

@@ -52,6 +52,9 @@ export function HomeScreen({ navigation }: Props) {
   const [todoActive, setTodoActive] = useState<number | null>(null);
   const [todoDailyActive, setTodoDailyActive] = useState<number | null>(null);
   const [todoTaskActive, setTodoTaskActive] = useState<number | null>(null);
+  const [todoWishlistActive, setTodoWishlistActive] = useState<number | null>(
+    null
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -89,6 +92,7 @@ export function HomeScreen({ navigation }: Props) {
             setTodoActive(todos.progress?.active ?? 0);
             setTodoDailyActive(todos.byKind?.daily?.active ?? null);
             setTodoTaskActive(todos.byKind?.task?.active ?? null);
+            setTodoWishlistActive(todos.byKind?.wishlist?.active ?? null);
           }
         } catch {
           // Home still works offline — cards just omit live progress.
@@ -258,7 +262,7 @@ export function HomeScreen({ navigation }: Props) {
           <Text style={[styles.cardTitle, { color: p.text }]}>Todo List</Text>
           <Text style={[styles.cardBody, { color: p.textMuted }]}>
             {todoReady
-              ? `☀ ${todoDailyActive ?? 0} daily · ⚑ ${todoTaskActive ?? 0} tasks`
+              ? `☀ ${todoDailyActive ?? 0} daily · ⚑ ${todoTaskActive ?? 0} tasks · ✦ ${todoWishlistActive ?? 0} wish`
               : "Tag items Daily or Task, then filter the list."}
           </Text>
           {loading && !todoReady ? (

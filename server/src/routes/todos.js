@@ -2,7 +2,7 @@ const express = require("express");
 const TodoList = require("../models/TodoList");
 
 const router = express.Router();
-const VALID_KINDS = new Set(["daily", "task"]);
+const VALID_KINDS = new Set(["daily", "task", "wishlist"]);
 
 function normalizeKind(raw, fallback = "daily") {
   if (typeof raw !== "string") return fallback;
@@ -64,6 +64,7 @@ function serialize(doc) {
   const items = serializeItems(doc.items);
   const daily = items.filter((item) => item.kind === "daily");
   const tasks = items.filter((item) => item.kind === "task");
+  const wishlist = items.filter((item) => item.kind === "wishlist");
 
   return {
     items,
@@ -71,6 +72,7 @@ function serialize(doc) {
     byKind: {
       daily: buildProgress(daily),
       task: buildProgress(tasks),
+      wishlist: buildProgress(wishlist),
     },
   };
 }

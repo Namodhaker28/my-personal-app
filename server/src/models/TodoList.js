@@ -4,10 +4,10 @@ const todoItemSchema = new mongoose.Schema(
   {
     id: { type: Number, required: true },
     title: { type: String, required: true, trim: true },
-    /** daily = resets each day; task = longer-running backlog */
+    /** daily | task | wishlist */
     kind: {
       type: String,
-      enum: ["daily", "task"],
+      enum: ["daily", "task", "wishlist"],
       default: "daily",
     },
     completed: { type: Boolean, default: false },

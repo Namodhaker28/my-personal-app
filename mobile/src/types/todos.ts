@@ -1,4 +1,4 @@
-export type TodoKind = "daily" | "task";
+export type TodoKind = "daily" | "task" | "wishlist";
 
 export type TodoItem = {
   id: number;
@@ -23,8 +23,8 @@ export type TodoListState = {
   byKind?: {
     daily: TodoProgress;
     task: TodoProgress;
+    wishlist: TodoProgress;
   };
-  dailyResetDateKey?: string | null;
   events?: {
     allComplete?: boolean;
   };
