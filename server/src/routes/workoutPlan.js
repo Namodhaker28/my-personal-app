@@ -2,6 +2,7 @@ const express = require("express");
 const WorkoutPlan = require("../models/WorkoutPlan");
 const {
   WEEKLY_PLAN,
+  SESSIONS,
   WORKOUT_RULES,
   JOG_PROTOCOL,
   getPlanForDay,
@@ -66,6 +67,7 @@ function jogForDay(dayIndex) {
     sets: "1",
     reps: `${km} km`,
     muscleGroup: "Cardio",
+    session: "Morning",
   };
 }
 
@@ -98,6 +100,7 @@ function resolveExercises(day, date = new Date()) {
         sets: e.sets,
         reps: e.reps,
         muscleGroup: e.muscleGroup,
+        session: e.session || "Morning",
       })),
       dayIndex
     );
@@ -224,7 +227,8 @@ function serializeState(doc, dateKey, date = new Date()) {
     weekPlan,
     jogProtocol: template.isRestDay ? [] : JOG_PROTOCOL,
     rules: WORKOUT_RULES,
-    planSummary: "60 minutes daily · 6 days/week · bands + bodyweight",
+    planSummary:
+      "6 days/week · AM run + bands/bodyweight · PM pull-up bar + calorie burn",
   };
 }
 
@@ -347,9 +351,18 @@ router.post("/today/reset", async (req, res) => {
 router.post("/today/exercises", async (req, res) => {
   try {
     const userId = req.userId;
-    const { name, sets = "3", reps = "10", muscleGroup = "Core" } = req.body || {};
+    const {
+      name,
+      sets = "3",
+      reps = "10",
+      muscleGroup = "Core",
+      session = "Morning",
+    } = req.body || {};
     if (!name || typeof name !== "string" || !name.trim()) {
       return res.status(400).json({ error: "Exercise name is required" });
+    }
+    if (!SESSIONS.includes(session)) {
+      return res.status(400).json({ error: "Session must be Morning or Evening" });
     }
 
     const now = new Date();
@@ -367,6 +380,7 @@ router.post("/today/exercises", async (req, res) => {
         sets: String(sets),
         reps: String(reps),
         muscleGroup: String(muscleGroup),
+        session,
       },
     ];
     day.customExercises = next;

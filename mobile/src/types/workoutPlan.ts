@@ -11,7 +11,10 @@ export type MuscleGroup =
   | "Cardio"
   | "Mobility"
   | "Full Body"
+  | "Grip"
   | string;
+
+export type WorkoutSession = "Morning" | "Evening";
 
 export type WorkoutExercise = {
   id: number;
@@ -19,6 +22,7 @@ export type WorkoutExercise = {
   sets: string;
   reps: string;
   muscleGroup: MuscleGroup;
+  session?: WorkoutSession;
 };
 
 export type MuscleGroupProgress = {

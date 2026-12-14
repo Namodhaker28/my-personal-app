@@ -1,5 +1,5 @@
 import { API_BASE_URL, USER_ID } from "../config";
-import type { WorkoutPlanState } from "../types/workoutPlan";
+import type { WorkoutPlanState, WorkoutSession } from "../types/workoutPlan";
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE_URL}${path}`, {
@@ -41,6 +41,7 @@ export function addExercise(input: {
   sets?: string;
   reps?: string;
   muscleGroup?: string;
+  session?: WorkoutSession;
 }) {
   return request<WorkoutPlanState>("/api/workout-plan/today/exercises", {
     method: "POST",

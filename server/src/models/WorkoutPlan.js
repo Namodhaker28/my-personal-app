@@ -7,6 +7,7 @@ const exerciseSchema = new mongoose.Schema(
     sets: { type: String, default: "3" },
     reps: { type: String, default: "10" },
     muscleGroup: { type: String, default: "Core" },
+    session: { type: String, enum: ["Morning", "Evening"], default: "Morning" },
   },
   { _id: false }
 );

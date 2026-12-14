@@ -28,7 +28,17 @@ import type {
   DayPlan,
   WorkoutExercise,
   WorkoutPlanState,
+  WorkoutSession,
 } from "../types/workoutPlan";
+
+const SESSION_META: Record<WorkoutSession, { emoji: string; label: string }> = {
+  Morning: { emoji: "🌅", label: "Morning · run + ground workout" },
+  Evening: { emoji: "🌙", label: "Evening · pull-up bar + calorie burn" },
+};
+
+function defaultSession(): WorkoutSession {
+  return new Date().getHours() >= 15 ? "Evening" : "Morning";
+}
 
 function weekStartingToday(
   week: WorkoutPlanState["week"],
@@ -52,6 +62,7 @@ function muscleTint(group: string, dark: boolean) {
     case "Back":
     case "Arms":
     case "Biceps":
+    case "Grip":
       return {
         bg: dark ? "#0c4a6e99" : colors.serenity100,
         text: dark ? "#7DD3FC" : colors.serenity600,
@@ -90,6 +101,7 @@ export function WorkoutPlanScreen() {
   const [newName, setNewName] = useState("");
   const [newSets, setNewSets] = useState("3");
   const [newReps, setNewReps] = useState("10");
+  const [newSession, setNewSession] = useState<WorkoutSession>(defaultSession);
   const [toast, setToast] = useState<string | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tempId = useRef(-1);
@@ -211,6 +223,7 @@ export function WorkoutPlanScreen() {
 
     const sets = newSets.trim() || "3";
     const reps = newReps.trim() || "10";
+    const session = newSession;
     const previous = state;
     const exercise: WorkoutExercise = {
       id: tempId.current--,
@@ -218,6 +231,7 @@ export function WorkoutPlanScreen() {
       sets,
       reps,
       muscleGroup: "Core",
+      session,
     };
     const exercises = [...state.exercises, exercise];
     const next: WorkoutPlanState = {
@@ -238,12 +252,13 @@ export function WorkoutPlanScreen() {
       previous,
       next,
       setState,
-      request: () => addExercise({ name, sets, reps }),
+      request: () => addExercise({ name, sets, reps, session }),
       onError: (err) => {
         setAddVisible(true);
         setNewName(name);
         setNewSets(sets);
         setNewReps(reps);
+        setNewSession(session);
         Alert.alert("Error", err instanceof Error ? err.message : "Add failed");
       },
     });
@@ -340,6 +355,27 @@ export function WorkoutPlanScreen() {
     ? state.isRestDay
     : previewPlan?.isRestDay ?? state.isRestDay;
   const weekDays = weekStartingToday(state.week, todayIndex);
+  const eveningExercises = listedExercises.filter(
+    (e) => e.session === "Evening"
+  );
+  const sessionGroups: { session: WorkoutSession; items: WorkoutExercise[] }[] =
+    eveningExercises.length > 0
+      ? [
+          {
+            session: "Morning",
+            items: listedExercises.filter((e) => e.session !== "Evening"),
+          },
+          { session: "Evening", items: eveningExercises },
+        ].filter((group) => group.items.length > 0) as {
+          session: WorkoutSession;
+          items: WorkoutExercise[];
+        }[]
+      : [];
+  const checklistTitle = listedRest
+    ? "Recovery checklist"
+    : isViewingToday
+      ? "Today's checklist"
+      : `${previewPlan?.dayName || "Day"} exercises`;
 
   return (
     <SafeAreaView
@@ -365,7 +401,7 @@ export function WorkoutPlanScreen() {
               {listedDuration ||
                 (listedRest
                   ? "Complete rest — recover well."
-                  : "3 km run (5 km Sat) + workout")}
+                  : "AM: 3 km run (5 km Sat) + workout · PM: pull-up bar")}
             </Text>
             {state.planSummary ? (
               <Text style={[styles.planSummary, { color: p.textSoft }]}>
@@ -493,112 +529,132 @@ export function WorkoutPlanScreen() {
           </View>
         )}
 
-        <View
-          style={[
-            styles.sectionCard,
-            { backgroundColor: p.card, borderColor: p.border },
-          ]}
-        >
-          <View style={styles.listHeader}>
-            <Text style={[styles.listTitle, { color: p.text }]}>
-              {listedRest
-                ? "Recovery checklist"
-                : isViewingToday
-                  ? "Today's checklist"
-                  : `${previewPlan?.dayName || "Day"} exercises`}
-            </Text>
-            {isViewingToday && state.isCustomPlan ? (
-              <Text style={[styles.customTag, { color: colors.amber600 }]}>
-                Customized
-              </Text>
-            ) : null}
-          </View>
+        {(sessionGroups.length > 0
+          ? sessionGroups
+          : [{ session: null, items: listedExercises }]
+        ).map((group, groupIndex) => {
+          const sessionDone = isViewingToday
+            ? group.items.filter((e) => state.completedIds.includes(e.id)).length
+            : 0;
+          return (
+            <View
+              key={group.session ?? "all"}
+              style={[
+                styles.sectionCard,
+                { backgroundColor: p.card, borderColor: p.border },
+                groupIndex > 0 && { marginTop: 12 },
+              ]}
+            >
+              <View style={styles.listHeader}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.listTitle, { color: p.text }]}>
+                    {group.session
+                      ? `${SESSION_META[group.session].emoji} ${group.session}`
+                      : checklistTitle}
+                  </Text>
+                  {group.session ? (
+                    <Text style={[styles.sessionSub, { color: p.textMuted }]}>
+                      {SESSION_META[group.session].label}
+                      {isViewingToday
+                        ? ` · ${sessionDone}/${group.items.length} done`
+                        : ""}
+                    </Text>
+                  ) : null}
+                </View>
+                {isViewingToday && state.isCustomPlan && groupIndex === 0 ? (
+                  <Text style={[styles.customTag, { color: colors.amber600 }]}>
+                    Customized
+                  </Text>
+                ) : null}
+              </View>
 
-          {listedExercises.map((item, index) => {
-            const checked =
-              isViewingToday && state.completedIds.includes(item.id);
-            const tint = muscleTint(item.muscleGroup, dark);
-            const setsReps =
-              item.muscleGroup === "Cardio" || item.reps.includes("min")
-                ? item.reps
-                : `${item.sets} × ${item.reps}`;
-            const isLast = index === listedExercises.length - 1;
-            return (
-              <Pressable
-                key={`${viewingDay}-${item.id}`}
-                onPress={() => {
-                  if (isViewingToday) onToggle(item.id);
-                  else showToast("Switch to today to check off exercises.");
-                }}
-                onLongPress={() => {
-                  if (isViewingToday) onRemove(item);
-                }}
-                style={[
-                  styles.taskRowWrap,
-                  !isLast && {
-                    borderBottomWidth: StyleSheet.hairlineWidth,
-                    borderBottomColor: p.border,
-                  },
-                  checked && { opacity: 0.78 },
-                ]}
-              >
-                <View style={styles.taskRow}>
-                  <View
+              {group.items.map((item, index) => {
+                const checked =
+                  isViewingToday && state.completedIds.includes(item.id);
+                const tint = muscleTint(item.muscleGroup, dark);
+                const setsReps =
+                  item.muscleGroup === "Cardio" || item.reps.includes("min")
+                    ? item.reps
+                    : `${item.sets} × ${item.reps}`;
+                const isLast = index === group.items.length - 1;
+                return (
+                  <Pressable
+                    key={`${viewingDay}-${item.id}`}
+                    onPress={() => {
+                      if (isViewingToday) onToggle(item.id);
+                      else showToast("Switch to today to check off exercises.");
+                    }}
+                    onLongPress={() => {
+                      if (isViewingToday) onRemove(item);
+                    }}
                     style={[
-                      styles.check,
-                      checked
-                        ? {
-                            backgroundColor: colors.sage500,
-                            borderColor: colors.sage500,
-                          }
-                        : {
-                            borderColor: dark
-                              ? colors.stone500
-                              : colors.stone300,
-                          },
+                      styles.taskRowWrap,
+                      !isLast && {
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: p.border,
+                      },
+                      checked && { opacity: 0.78 },
                     ]}
                   >
-                    {checked ? <Text style={styles.checkMark}>✓</Text> : null}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text
-                      style={[
-                        styles.taskTitle,
-                        {
-                          color: checked ? p.textSoft : p.text,
-                          textDecorationLine: checked ? "line-through" : "none",
-                        },
-                      ]}
-                    >
-                      {item.name}
-                    </Text>
-                    <View style={styles.badges}>
-                      <View style={[styles.badge, { backgroundColor: tint.bg }]}>
-                        <Text style={[styles.badgeText, { color: tint.text }]}>
-                          {item.muscleGroup}
-                        </Text>
-                      </View>
+                    <View style={styles.taskRow}>
                       <View
                         style={[
-                          styles.badge,
-                          {
-                            backgroundColor: dark
-                              ? colors.stone800
-                              : colors.sand100,
-                          },
+                          styles.check,
+                          checked
+                            ? {
+                                backgroundColor: colors.sage500,
+                                borderColor: colors.sage500,
+                              }
+                            : {
+                                borderColor: dark
+                                  ? colors.stone500
+                                  : colors.stone300,
+                              },
                         ]}
                       >
-                        <Text style={[styles.badgeText, { color: p.textMuted }]}>
-                          {setsReps}
+                        {checked ? <Text style={styles.checkMark}>✓</Text> : null}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text
+                          style={[
+                            styles.taskTitle,
+                            {
+                              color: checked ? p.textSoft : p.text,
+                              textDecorationLine: checked ? "line-through" : "none",
+                            },
+                          ]}
+                        >
+                          {item.name}
                         </Text>
+                        <View style={styles.badges}>
+                          <View style={[styles.badge, { backgroundColor: tint.bg }]}>
+                            <Text style={[styles.badgeText, { color: tint.text }]}>
+                              {item.muscleGroup}
+                            </Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.badge,
+                              {
+                                backgroundColor: dark
+                                  ? colors.stone800
+                                  : colors.sand100,
+                              },
+                            ]}
+                          >
+                            <Text style={[styles.badgeText, { color: p.textMuted }]}>
+                              {setsReps}
+                            </Text>
+                          </View>
+                        </View>
                       </View>
                     </View>
-                  </View>
-                </View>
-              </Pressable>
-            );
-          })}
-        </View>
+                  </Pressable>
+                );
+              })}
+            </View>
+          );
+        })}
 
         {isViewingToday ? (
           <Pressable
@@ -637,7 +693,7 @@ export function WorkoutPlanScreen() {
             Long-press an exercise to remove it from today.
           </Text>
           <Text style={[styles.tiny, { color: p.textSoft }]}>
-            Follow for 4 weeks — increase resistance as you get stronger.
+            Try one pull-up every Friday — log it and keep progressing.
           </Text>
         </View>
       </ScrollView>
@@ -729,6 +785,33 @@ export function WorkoutPlanScreen() {
                   },
                 ]}
               />
+            </View>
+            <View style={styles.inputRow}>
+              {(["Morning", "Evening"] as WorkoutSession[]).map((session) => {
+                const active = newSession === session;
+                return (
+                  <Pressable
+                    key={session}
+                    onPress={() => setNewSession(session)}
+                    style={[
+                      styles.sessionChip,
+                      {
+                        backgroundColor: active ? colors.sage500 : "transparent",
+                        borderColor: active ? colors.sage500 : p.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={{
+                        color: active ? colors.white : p.text,
+                        fontWeight: "700",
+                      }}
+                    >
+                      {SESSION_META[session].emoji} {session}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
             <View style={styles.modalActions}>
               <Pressable
@@ -899,6 +982,15 @@ const styles = StyleSheet.create({
   },
   listTitle: { fontSize: 18, fontWeight: "800" },
   customTag: { fontSize: 12, fontWeight: "700" },
+  sessionSub: { marginTop: 4, fontSize: 13, fontWeight: "600" },
+  sessionChip: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: "center",
+    marginBottom: 14,
+  },
   taskRowWrap: {
     paddingVertical: 14,
   },
