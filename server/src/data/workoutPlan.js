@@ -37,7 +37,7 @@ function jogExercise(km = 3) {
 
 function buildDay({ morning, evening = [], km = 3 }) {
   const all = [
-    ...[jogExercise(km), ...morning, COOL_DOWN].map((ex) => ({
+    ...[jogExercise(km), ...morning].map((ex) => ({
       ...ex,
       session: "Morning",
     })),
@@ -53,20 +53,6 @@ const BICEP_CURLS = {
   sets: "3",
   reps: "12",
   muscleGroup: "Biceps",
-};
-
-const COOL_DOWN = {
-  name: "Cool-down stretch (chest, shoulders, hamstrings)",
-  sets: "1",
-  reps: "5 min",
-  muscleGroup: "Mobility",
-};
-
-const BAR_WARMUP = {
-  name: "Arm circles + band pull-aparts (warm-up)",
-  sets: "1",
-  reps: "2 min",
-  muscleGroup: "Mobility",
 };
 
 const DEAD_HANG = {
@@ -97,8 +83,8 @@ const FLEXED_HANG = {
   muscleGroup: "Biceps",
 };
 
-const BAND_ASSISTED = {
-  name: "Band-assisted pull-ups",
+const CHAIR_ASSISTED = {
+  name: "Chair-assisted pull-ups (feet on chair, push only as needed)",
   sets: "3",
   reps: "5–8",
   muscleGroup: "Back",
@@ -200,7 +186,7 @@ const WEEKLY_PLAN = {
         BICEP_CURLS,
         { name: "Plank", sets: "3", reps: "30 sec", muscleGroup: "Core" },
       ],
-      evening: [BAR_WARMUP, DEAD_HANG, SCAP_PULLS, NEGATIVES, BAND_ASSISTED, BRISK_WALK],
+      evening: [DEAD_HANG, SCAP_PULLS, NEGATIVES, CHAIR_ASSISTED, BRISK_WALK],
     }),
   },
   2: {
@@ -257,10 +243,9 @@ const WEEKLY_PLAN = {
         BICEP_CURLS,
       ],
       evening: [
-        BAR_WARMUP,
         DEAD_HANG,
         FLEXED_HANG,
-        BAND_ASSISTED,
+        CHAIR_ASSISTED,
         { ...NEGATIVES, sets: "2" },
         BRISK_WALK,
       ],
@@ -324,7 +309,6 @@ const WEEKLY_PLAN = {
         { name: "Plank", sets: "3", reps: "40 sec", muscleGroup: "Core" },
       ],
       evening: [
-        BAR_WARMUP,
         SCAP_PULLS,
         {
           name: "Pull-up attempt — 1 max-effort try (log your best)",
@@ -378,8 +362,8 @@ const WORKOUT_RULES = [
   "Legs are Saturday-only — keep other days upper, push, pull, or core.",
   "Push-ups and bicep curls are daily (Mon–Sat) — build arm size consistently.",
   "Negatives: jump or step up to chin-over-bar, then lower as slowly as you can (aim for 5 sec).",
-  "Band-assisted pull-ups: loop the band over the bar under one knee or foot; use a thinner band as you get stronger.",
-  "Progress weekly: add 5 sec to hangs, 1 rep to negatives, or a lighter band.",
+  "Chair-assisted pull-ups: put a chair under the bar, rest your feet on it, and push with your legs only as much as needed.",
+  "Progress weekly: add 5 sec to hangs, 1 rep to negatives, or use less leg push on chair-assisted pull-ups.",
   "Friday test: when you can do 3×5 slow negatives and a 20 sec flexed-arm hang, the first pull-up is close.",
   "Rest 45–60 seconds between morning sets; 60–90 seconds between bar sets.",
   "Maintain correct form rather than rushing repetitions.",
